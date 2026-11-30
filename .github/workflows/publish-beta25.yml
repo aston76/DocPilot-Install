@@ -57,12 +57,18 @@ jobs:
           python -m pip install pymupdf==1.28.2
           if ($LASTEXITCODE -ne 0) { throw 'Installation du générateur de PDF de test échouée' }
           & tools/beta25/test_windows_filing.ps1 -CandidateArchive release-package/beta25/DocPilot-Windows-portable.zip
+      - name: Vérifier la mise à jour beta.24 vers beta.25
+        shell: pwsh
+        run: |
+          & tools/beta25/test_windows_upgrade.ps1 -Beta24Archive release-package/base/beta24.zip -CandidateArchive release-package/beta25/DocPilot-Windows-portable.zip
       - name: Conserver le journal Firefox
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: beta25-firefox-test
-          path: release-package/beta25/docpilot-firefox-test.log
+          path: |
+            release-package/beta25/docpilot-firefox-test.log
+            ${{ runner.temp }}/docpilot-beta25-diagnostics/
           if-no-files-found: ignore
       - name: Publier dans le canal de mise à jour DocPilot
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import sys
 import threading
+import time
 
 workspace = Path(sys.argv[1]).resolve()
 asset = "index-CEFd-v_U.js"
@@ -65,6 +66,44 @@ try {
   await waitFor(()=>traces().some(x=>x.event==="filing.result"),"Validation simulée non exécutée");
   assert(traces().some(x=>x.event==="filing.result" && x.simulation),"Classement simulé et résultat journalisé");
   assert(!JSON.stringify(traces()).includes("test.pdf"),"Les traces excluent les noms de fichiers");
+
+  const target = document.querySelector("h1");
+  const urlTransfer = new DataTransfer();
+  urlTransfer.setData("text/uri-list", "https://example.invalid/");
+  const urlDrop = new DragEvent("drop", {dataTransfer:urlTransfer,bubbles:true,cancelable:true});
+  target.dispatchEvent(urlDrop);
+  assert(!urlDrop.defaultPrevented, "Un simple lien reste un lien et ne déclenche pas d’import");
+
+  const dropFiles = (names) => {
+    const dataTransfer = new DataTransfer();
+    for (const name of names) dataTransfer.items.add(new File(["%PDF-1.4 test"], name, {type:"application/pdf"}));
+    const event = new DragEvent("drop",{dataTransfer,bubbles:true,cancelable:true});
+    (document.querySelector(".pilot-simple-drop") || document.querySelector("h1")).dispatchEvent(event);
+    return event;
+  };
+  assert(dropFiles(["multi-a.pdf","multi-b.pdf"]).defaultPrevented,"Dépôt de plusieurs fichiers accepté");
+  assert(dropFiles(["ignored-busy.pdf"]).defaultPrevented,"Firefox ne navigue pas pendant un import en cours");
+  await waitFor(()=>traces().filter(x=>x.event==="import.result").length===3,"Les deux fichiers attendus n’ont pas été importés");
+  assert(traces().some(x=>x.event==="import.drop" && x.busy),"Le double dépôt est journalisé sans second lot");
+  await waitFor(()=>document.querySelector(".pilot-simple-drop strong")?.textContent.includes("Glissez"),"L’import multiple ne s’est pas terminé");
+
+  dropFiles(["unsupported-test.pdf"]);
+  await waitFor(()=>traces().some(x=>x.event==="import.error" && x.httpStatus===415),"Erreur HTTP 415 absente du journal");
+  await waitFor(()=>document.querySelector(".pilot-alert.error")?.textContent.includes("Fixture format refused"),"Erreur d’import absente de l’écran");
+  await new Promise(resolve=>setTimeout(resolve,3200));
+  assert(document.querySelector(".pilot-alert.error")?.textContent.includes("Fixture format refused"),"Le rafraîchissement de la liste conserve l’erreur d’import");
+
+  await fetch("/test/confirmed-duplicate",{method:"POST"});
+  const nav = Array.from(document.querySelectorAll("button")).find(b=>b.textContent.trim()==="Documents");
+  nav.click();
+  const dupFilter = await waitFor(()=>button(/^Doublons \(1\)$/),"Le doublon confirmé n’est pas compté");
+  dupFilter.click();
+  await waitFor(()=>document.querySelector(".pilot-quick-card"),"Le doublon confirmé n’est pas visible dans le filtre");
+  assert(!button(/Valider et classer|Valider en simulation/),"Un doublon confirmé ne peut pas être classé depuis la liste");
+  button(/Ouvrir \/ corriger/).click();
+  await waitFor(()=>document.querySelector(".pilot-detail"),"Fiche du doublon indisponible");
+  await waitFor(()=>document.querySelector(".pilot-detail")?.textContent.includes("Déjà reçue"),"État du doublon absent de la fiche");
+  assert(!button(/Valider et classer|Valider en simulation/),"La fiche du doublon ne propose pas de validation");
 } catch (error) {
   results.push("ECHEC : "+error.message);
   results.push([...document.querySelectorAll("button")].map(b=>b.textContent).join(" | ").slice(0,600));
@@ -107,6 +146,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send([{"id":2,"name":"ViniWine Sàrl","active":True}])
         elif route.endswith("/settings"):
             self.send({"storage_dry_run":True})
+        elif route == "/api/v1/sync/status":
+            self.send({"client":{"label":"Fixture NAS", "message":"Fixture isolated"},"files":[]})
+        elif route == "/api/v1/processing":
+            self.send({"jobs":[]})
+        elif route == "/api/v1/workspace":
+            self.send({"ready":True,"root":"Fixture archive","choices":[]})
         elif route.endswith("/diagnostics"):
             self.send({"document_id":86,"needs_action":False,"messages":[],"dates":[]})
         else:
@@ -121,8 +166,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         global archive_ready
         body = self.rfile.read(int(self.headers.get("Content-Length","0")))
         if self.path == "/api/v1/documents/upload":
-            calls.append(["upload",b'filename="test.pdf"' in body and b"%PDF-1.4 test" in body])
-            self.send(self.document(),status=201)
+            names = ("test.pdf", "multi-a.pdf", "multi-b.pdf", "unsupported-test.pdf", "ignored-busy.pdf")
+            filename = next((name for name in names if f'filename="{name}"'.encode() in body), "unexpected")
+            calls.append(["upload", filename, b"%PDF-1.4 test" in body])
+            if filename == "unsupported-test.pdf":
+                self.send({"detail":"Fixture format refused"},status=415)
+            else:
+                if filename == "multi-a.pdf":
+                    time.sleep(0.3)
+                self.send(self.document(),status=201)
+        elif self.path == "/test/confirmed-duplicate":
+            document.update(status="DUPLICATE", error_message="Synthetic duplicate")
+            self.send({})
         elif self.path == "/test/archive-ready":
             archive_ready = True
             self.send({})
@@ -164,4 +219,8 @@ report["api_calls"] = calls
 print(json.dumps(report,ensure_ascii=True,indent=2))
 assert all(not line.startswith("ECHEC") for line in report["results"])
 assert not report.get("runtimeErrors"), report.get("runtimeErrors")
-assert calls == [["upload",True],["save_destination",True],["validate",True]], calls
+assert calls == [
+    ["upload", "test.pdf", True], ["save_destination", True], ["validate", True],
+    ["upload", "multi-a.pdf", True], ["upload", "multi-b.pdf", True],
+    ["upload", "unsupported-test.pdf", True],
+], calls
