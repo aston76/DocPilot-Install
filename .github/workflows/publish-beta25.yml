@@ -1,0 +1,94 @@
+name: Verify and release DocPilot beta 25
+
+on:
+  pull_request:
+    paths: ['tools/beta25/**', '.github/workflows/publish-beta25.yml']
+  push:
+    branches: [main]
+    paths: ['tools/beta25/**', '.github/workflows/publish-beta25.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docpilot-beta25-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Construire le paquet depuis beta.24
+        id: package
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Path release-package/base -Force | Out-Null
+          gh release download v0.1.0-beta.24 --repo $env:GITHUB_REPOSITORY --pattern DocPilot-Windows-portable.zip --output release-package/base/beta24.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Téléchargement de la base beta.24 échoué' }
+          python tools/beta25/build_release.py release-package/base/beta24.zip release-package/beta25
+          if ($LASTEXITCODE -ne 0) { throw 'Construction du paquet Windows échouée' }
+          Copy-Item release-package/beta25/index-CEFd-v_U.js release-package/beta25/ui.mjs
+          node --check release-package/beta25/ui.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'JavaScript du paquet invalide' }
+      - name: Tester le dépôt et le classement simulé dans Firefox
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\Program Files\Mozilla Firefox\firefox.exe')) {
+            choco install firefox -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Installation de Firefox échouée' }
+          }
+          python tools/beta25/test_firefox.py release-package/beta25
+          if ($LASTEXITCODE -ne 0) { throw 'Test Firefox échoué' }
+      - name: Tester le classement dans le véritable exécutable Windows
+        if: "!cancelled() && steps.package.outcome == 'success'"
+        shell: pwsh
+        run: |
+          python -m pip install pymupdf==1.28.2
+          if ($LASTEXITCODE -ne 0) { throw 'Installation du générateur de PDF de test échouée' }
+          & tools/beta25/test_windows_filing.ps1 -CandidateArchive release-package/beta25/DocPilot-Windows-portable.zip
+      - name: Vérifier la mise à jour beta.24 vers beta.25
+        if: "!cancelled() && steps.package.outcome == 'success'"
+        shell: pwsh
+        run: |
+          & tools/beta25/test_windows_upgrade.ps1 -Beta24Archive release-package/base/beta24.zip -CandidateArchive release-package/beta25/DocPilot-Windows-portable.zip
+      - name: Conserver le journal Firefox
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: beta25-firefox-test
+          path: |
+            release-package/beta25/docpilot-firefox-test.log
+            ${{ runner.temp }}/docpilot-beta25-diagnostics/
+          if-no-files-found: ignore
+      - name: Publier dans le canal de mise à jour DocPilot
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $zip = 'release-package/beta25/DocPilot-Windows-portable.zip'
+          $checksum = "$zip.sha256"
+          $expected = ((Get-Content -Raw $checksum).Trim() -split '\s+')[0]
+          gh release create v0.1.0-beta.25 $zip $checksum --draft --prerelease --target $env:GITHUB_SHA --title 'DocPilot beta 25 - glisser-déposer et classement' --notes-file tools/beta25/RELEASE_NOTES.md
+          if ($LASTEXITCODE -ne 0) { throw 'Création de la release brouillon échouée' }
+          $release = gh release view v0.1.0-beta.25 --json assets,isDraft | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or -not $release.isDraft) { throw 'Lecture du brouillon échouée' }
+          $archive = @($release.assets | Where-Object { $_.name -eq 'DocPilot-Windows-portable.zip' -and $_.state -eq 'uploaded' -and $_.digest -eq "sha256:$expected" })
+          $shaFile = @($release.assets | Where-Object { $_.name -eq 'DocPilot-Windows-portable.zip.sha256' -and $_.state -eq 'uploaded' -and $_.size -gt 64 })
+          if ($archive.Count -ne 1 -or $shaFile.Count -ne 1) { throw 'Archive ou empreinte non conforme' }
+          gh release edit v0.1.0-beta.25 --draft=false --prerelease
+          if ($LASTEXITCODE -ne 0) { throw 'Publication de la release échouée' }

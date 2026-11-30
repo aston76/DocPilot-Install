@@ -1,0 +1,4 @@
+- Glisser-déposer de fichiers sur le tableau de bord et les autres pages DocPilot, testé dans Firefox.
+- Affichage du dossier proposé dès l’ouverture de la fiche et maintien du contrôle des doublons avant classement.
+- Distinction entre un doublon confirmé et une vérification incomplète de l’archive.
+- Journal d’import et de classement dans le navigateur, sans noms de fichiers ni contenu documentaire.
