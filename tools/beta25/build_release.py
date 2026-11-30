@@ -1,7 +1,7 @@
 """Build the published portable archive from the verified public beta.24."""
 from copy import copy
 import hashlib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
 import sys
@@ -9,6 +9,12 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZIP_DEFLATED
 
 TOOLS = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS.parent))
+import build_beta24
+from build_beta23 import PRIVATE_FILES
+
+TAG = "v0.1.0-beta.25"
+
 BASE, OUTPUT = map(lambda value: Path(value).resolve(), sys.argv[1:])
 OUTPUT.mkdir(parents=True, exist_ok=True)
 RELEASE = OUTPUT / "DocPilot-Windows-portable.zip"
@@ -29,6 +35,11 @@ with ZipFile(BASE) as original:
     manifest = original.infolist()
     names = original.namelist()
     assert len(set(names)) == len(names), "Duplicate ZIP paths"
+    for name in names:
+        if (PurePosixPath(name).name in PRIVATE_FILES
+                or name.endswith((".der", ".dpapi", ".log"))
+                or name.startswith("scanner/certificates/")):
+            raise ValueError(f"Local file in source ZIP: {name}")
     [index] = [name for name in names if name.endswith("web/index.html")]
     root = index.removesuffix("web/index.html")
     primary = root + "web/assets/" + ASSET
@@ -53,13 +64,17 @@ with ZipFile(BASE) as original:
     new_ref = b"/assets/index-CEFd-v_U.workflow-20261130.js"
     assert index_data.count(old_ref) == 1
     new_html = index_data.replace(old_ref, new_ref)
-    new_marker = b'{\n  "version": "v0.1.0-beta.25"\n}\n'
+    new_marker = ('{"version": "' + TAG + '"}\n').encode("ascii")
+    build_beta24.TAG = TAG
+    updated_executable = build_beta24.rewrite_executable(original.read(main))
     with ZipFile(partial, "w", ZIP_DEFLATED, compresslevel=3) as candidate:
         for member in manifest:
             if member.filename == index:
                 candidate.writestr(index, new_html)
             elif member.filename == marker:
                 candidate.writestr(marker, new_marker)
+            elif member.filename == main:
+                candidate.writestr(main, updated_executable)
             elif member.is_dir():
                 candidate.writestr(copy(member), b"")
             else:
@@ -72,12 +87,13 @@ with ZipFile(BASE) as original:
         assert candidate.testzip() is None
         assert set(candidate.namelist()) == set(names) | {updated, marker}
         for member in manifest:
-            if member.filename not in (marker,index):
+            if member.filename not in (marker, index, main):
                 check = candidate.getinfo(member.filename)
                 assert (check.CRC,check.file_size) == (member.CRC,member.file_size), member.filename
         assert candidate.read(index) == new_html
         assert candidate.read(marker) == new_marker
         assert candidate.read(updated) == patch
+        assert candidate.read(main) == updated_executable
 partial.replace(RELEASE)
 checksum = digest(RELEASE)
 RELEASE.with_suffix(".zip.sha256").write_text(f"{checksum}  {RELEASE.name}\n", encoding="ascii")
