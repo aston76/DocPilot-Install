@@ -30,6 +30,7 @@ jobs:
         with:
           node-version: '22'
       - name: Construire le paquet depuis beta.24
+        id: package
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,12 +53,14 @@ jobs:
           python tools/beta25/test_firefox.py release-package/beta25
           if ($LASTEXITCODE -ne 0) { throw 'Test Firefox échoué' }
       - name: Tester le classement dans le véritable exécutable Windows
+        if: "!cancelled() && steps.package.outcome == 'success'"
         shell: pwsh
         run: |
           python -m pip install pymupdf==1.28.2
           if ($LASTEXITCODE -ne 0) { throw 'Installation du générateur de PDF de test échouée' }
           & tools/beta25/test_windows_filing.ps1 -CandidateArchive release-package/beta25/DocPilot-Windows-portable.zip
       - name: Vérifier la mise à jour beta.24 vers beta.25
+        if: "!cancelled() && steps.package.outcome == 'success'"
         shell: pwsh
         run: |
           & tools/beta25/test_windows_upgrade.ps1 -Beta24Archive release-package/base/beta24.zip -CandidateArchive release-package/beta25/DocPilot-Windows-portable.zip

@@ -48,6 +48,11 @@ try {
   const transfer = new DataTransfer();
   transfer.items.add(new File(["%PDF-1.4 test"], "test.pdf", {type:"application/pdf"}));
   const event = name => new DragEvent(name,{dataTransfer:transfer,bubbles:true,cancelable:true});
+  await waitFor(() => {
+    const probe = event("dragover");
+    document.querySelector("h1").dispatchEvent(probe);
+    return probe.defaultPrevented;
+  }, "Le gestionnaire de dépôt n’a pas été initialisé");
   const over = event("dragover");
   const drop = event("drop");
   document.querySelector("h1").dispatchEvent(over);
