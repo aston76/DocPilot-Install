@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'beta13'))
+sys.path.insert(1, str(Path(__file__).resolve().parents[1] / 'beta13'))
 import docpilot_startup_sha as checks
 
 
