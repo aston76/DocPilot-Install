@@ -186,7 +186,9 @@ try {
         throw "The frozen app did not write and verify the automatically named PDF: $($filed | ConvertTo-Json -Depth 5 -Compress)"
     }
     Assert-Rejected "$document/validate" 'POST' @(400, 409, 422)
-    if (@(Get-ChildItem -LiteralPath $supplierDirectory -Recurse -Filter '*.pdf' -File).Count -ne 1 -or
+    $filedPdfs = @(Get-ChildItem -LiteralPath $supplierDirectory -Recurse -Filter '*.pdf' -File |
+        Where-Object { $_.Name -notlike 'archive-test-locked-*' })
+    if ($filedPdfs.Count -ne 1 -or
         (Get-FileHash -LiteralPath $expectedFile -Algorithm SHA256).Hash -ne $expectedHash) {
         throw 'Repeated validation modified or duplicated the filed PDF.'
     }
