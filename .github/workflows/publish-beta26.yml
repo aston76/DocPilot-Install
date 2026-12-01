@@ -1,0 +1,80 @@
+name: Verify and release DocPilot beta 26
+
+on:
+  pull_request:
+    paths: ['tools/beta26/**', '.github/workflows/publish-beta26.yml']
+  push:
+    branches: [main]
+    paths: ['tools/beta26/**', '.github/workflows/publish-beta26.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docpilot-beta26-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Construire depuis la release beta 25 vérifiée
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Path release-package/base -Force | Out-Null
+          gh release download v0.1.0-beta.25 --repo $env:GITHUB_REPOSITORY --pattern DocPilot-Windows-portable.zip --output release-package/base/beta25.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Téléchargement de la base beta 25 échoué' }
+          python tools/beta26/build_release.py release-package/base/beta25.zip release-package/beta26
+          if ($LASTEXITCODE -ne 0) { throw 'Construction du paquet Windows échouée' }
+
+      - name: Vérifier les détails d’erreur et la relance dans le panneau Windows
+        shell: pwsh
+        run: |
+          Copy-Item release-package/beta26/index-CEFd-v_U.archive-beta26.js release-package/beta26/verification-ui.mjs
+          node --check release-package/beta26/verification-ui.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'JavaScript du paquet invalide' }
+          node tools/beta26/test_archive_ui.cjs release-package/beta26/verification-ui.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Régression du panneau de vérification' }
+
+      - name: Vérifier les erreurs de lecture et leur résolution sous Windows
+        shell: pwsh
+        run: |
+          python -m pip install fastapi==0.143.0 httpx==0.28.1 sqlalchemy pymupdf==1.28.2
+          if ($LASTEXITCODE -ne 0) { throw 'Installation des dépendances de test échouée' }
+          python tools/beta26/test_archive_diagnostics.py
+          if ($LASTEXITCODE -ne 0) { throw 'Régression de la vérification de l’archive' }
+          & tools/beta26/test_windows_archive.ps1 -CandidateArchive release-package/beta26/DocPilot-Windows-portable.zip
+
+      - name: Rendre la version disponible dans le programme
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $zip = 'release-package/beta26/DocPilot-Windows-portable.zip'
+          $checksum = "$zip.sha256"
+          $expected = ((Get-Content -Raw $checksum).Trim() -split '\s+')[0]
+          gh release create v0.1.0-beta.26 $zip $checksum --draft --prerelease --target $env:GITHUB_SHA --title 'DocPilot beta 26 - détail des erreurs de l’archive' --notes-file tools/beta26/RELEASE_NOTES.md
+          if ($LASTEXITCODE -ne 0) { throw 'Création de la release brouillon échouée' }
+          $release = gh release view v0.1.0-beta.26 --json assets,isDraft | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or -not $release.isDraft) { throw 'Lecture du brouillon échouée' }
+          $archive = @($release.assets | Where-Object { $_.name -eq 'DocPilot-Windows-portable.zip' -and $_.state -eq 'uploaded' -and $_.digest -eq "sha256:$expected" })
+          $shaFile = @($release.assets | Where-Object { $_.name -eq 'DocPilot-Windows-portable.zip.sha256' -and $_.state -eq 'uploaded' -and $_.size -gt 64 })
+          if ($archive.Count -ne 1 -or $shaFile.Count -ne 1) { throw 'Archive ou empreinte non conforme' }
+          gh release edit v0.1.0-beta.26 --draft=false --prerelease
+          if ($LASTEXITCODE -ne 0) { throw 'Publication de la release échouée' }
