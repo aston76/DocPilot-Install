@@ -47,7 +47,7 @@ def image_bytes(frame):
 
 
 def run(export):
-    source=(ROOT/"support_screens.js").read_text()
+    source=(ROOT/"support_screens.js").read_text(encoding="utf-8")
     source += "\nwindow.testIncident=id=>docPilotScreens.onIncident(id);docPilotScreens.install();"
     with sync_playwright() as pw:
         exe=os.environ.get("DOCPILOT_TEST_BROWSER_EXECUTABLE")
@@ -60,14 +60,14 @@ def run(export):
         def route(r):
             u=urlsplit(r.request.url)
             if u.hostname!="127.0.0.1":raise AssertionError("Unexpected destination")
-            if u.path=="/screens.js":return r.fulfill(content_type="text/javascript",body=source)
-            if u.path=="/":return r.fulfill(content_type="text/html",body=TEST_PAGE)
+            if u.path=="/screens.js":return r.fulfill(content_type="text/javascript; charset=utf-8",body=source)
+            if u.path=="/":return r.fulfill(content_type="text/html; charset=utf-8",body=TEST_PAGE)
             if u.path=="/api/v1/support/screens":
                 data=r.request.post_data_json
                 assert set(data)=={"event_id","frames"} and 1<=len(data["frames"])<=3
                 calls.append(data)
                 if mode[0]=="offline":return r.fulfill(status=503,json={"error":"unavailable"})
-                return r.fulfill(status=200,json={"event_id":data["event_id"],"stored":mode[0]=="ok"})
+                return r.fulfill(status=200,json={"event_id":str(uuid4()) if mode[0]=="wrong_id" else data["event_id"],"stored":mode[0] in {"ok","wrong_id"}})
             return r.fulfill(status=404,body="")
         context.route("**/*",route)
         page=context.new_page();page.goto("http://127.0.0.1:8765/",wait_until="load")
@@ -88,6 +88,9 @@ def run(export):
         mode[0]="no_ack"
         with page.expect_response(lambda r:r.url.endswith("/api/v1/support/screens")):page.reload(wait_until="load")
         assert page.evaluate("key=>!!JSON.parse(localStorage.getItem(key)).frames",key)
+        mode[0]="wrong_id"
+        with page.expect_response(lambda r:r.url.endswith("/api/v1/support/screens")):page.evaluate("window.dispatchEvent(new Event('online'))")
+        assert page.evaluate("key=>!!JSON.parse(localStorage.getItem(key)).frames",key)
         mode[0]="ok"
         with page.expect_response(lambda r:r.url.endswith("/api/v1/support/screens")):page.evaluate("window.dispatchEvent(new Event('online'))")
         page.wait_for_function("key=>JSON.parse(localStorage.getItem(key)).sent===true",arg=key)
@@ -103,7 +106,17 @@ def run(export):
         texts=page.evaluate("window.__painted.join(' ')").upper()
         assert not any(word in texts for word in PRIVATE+["SECRET","CHANGED","PRIVATE"])
         assert "APERÇU MASQUÉ" in texts and "CONFIRMER LE DOSSIER" in texts
-        # With only a support dialog in a fresh tab there is no prior view to send.
+        # The network failure can precede React's visible alert by one paint.
+        page.evaluate("document.querySelector('[role=alert]').remove()")
+        late_id=str(uuid4())
+        with page.expect_response(lambda r:r.url.endswith("/api/v1/support/screens")):
+            assert page.evaluate("""id=>{
+              const recorded=testIncident(id);setTimeout(()=>{
+                document.querySelector('main').insertAdjacentHTML('afterbegin','<div role="alert" class="banner-error">LATE PRIVATE ERROR</div>');
+              },30);return recorded;
+            }""",late_id)
+        assert calls[-1]["event_id"]==late_id and image_bytes(calls[-1]["frames"][-1])==before
+        # Open help in a separate tab and confirm the dialog contents are never painted.
         isolated=context.new_page()
         isolated.goto("http://127.0.0.1:8765/",wait_until="load")
         isolated.evaluate("document.querySelector('main').insertAdjacentHTML('beforeend','<dialog open id=docpilot-support-dialog>PRIVATE CHAT</dialog>')")

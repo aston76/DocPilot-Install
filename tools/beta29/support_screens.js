@@ -25,6 +25,7 @@ const docPilotScreens = (() => {
   const history = [];
   const volatile = new Map();
   const inFlight = new Set();
+  const gathering = new Set();
   let installed=false, sampling=0, flushing=false, wake=0, lastSample=0, lastGesture=0;
 
   function local() {
@@ -57,50 +58,21 @@ const docPilotScreens = (() => {
     for(let i=0;i<8;i++)n=(n>>>1)^((n&1)?0xedb88320:0);
     return n>>>0;
   });
-  const lengthBase=[3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];
-  const lengthCode=new Uint8Array(259);
-  for(let k=0;k<lengthBase.length;k++)lengthCode.fill(k,lengthBase[k],lengthBase[k+1]||259);
-  const fixed=Array.from({length:288},(_,n)=>{
-    const bits=n<144?8:n<256?9:n<280?7:8;
-    const code=n<144?n+48:n<256?n+256:n<280?n-256:n-88;
-    let reversed=0;
-    for(let b=0;b<bits;b++)reversed=(reversed<<1)|((code>>>b)&1);
-    return [reversed,bits];
-  });
-  function pngRGB(pixels){
-    // PNG Sub filter gives long zero runs for our flat colors. A fixed-Huffman
-    // DEFLATE block uses distance 1 for repeated bytes; no external codec is needed.
-    const stride=WIDTH*3+1, raw=new Uint8Array(stride*HEIGHT);
-    let a=1,b=0;
+  async function pngRGB(context) {
+    // Encode our controlled pixels. Native canvas export can apply fingerprinting
+    // noise after quantization. CompressionStream uses the browser's zlib codec.
+    if(typeof CompressionStream!=="function")return null;
+    const pixels=snapPalette(context), stride=WIDTH*3+1, raw=new Uint8Array(stride*HEIGHT);
     for(let y=0;y<HEIGHT;y++){
-      const row=y*stride;raw[row]=1;
-      for(let x=0;x<WIDTH;x++){
-        const pos=(y*WIDTH+x)*4;
-        for(let c=0;c<3;c++)raw[row+1+x*3+c]=pixels[pos+c]-(x?pixels[pos-4+c]:0);
+      let dest=y*stride+1, src=y*WIDTH*4;
+      for(let x=0;x<WIDTH;x++,src+=4){
+        raw[dest++]=pixels[src];raw[dest++]=pixels[src+1];raw[dest++]=pixels[src+2];
       }
-      for(let i=row;i<row+stride;i++){a+=raw[i];b+=a;}
-      a%=65521;b%=65521;
     }
-    const packed=[120,1];let bucket=0,available=0;
-    function bits(value,n){bucket|=value<<available;available+=n;while(available>=8){packed.push(bucket&255);bucket>>>=8;available-=8;}}
-    function symbol(v){const f=fixed[v];bits(f[0],f[1]);}
-    bits(3,3);
-    for(let i=0;i<raw.length;){
-      const v=raw[i];let run=0;
-      if(i && raw[i-1]===v && raw[i+1]===v && raw[i+2]===v){
-        const end=Math.min(i+258,raw.length);
-        let j=i+3;while(j<end && raw[j]===v)j++;
-        run=j-i;
-        const k=lengthCode[run];symbol(257+k);
-        if(k>=8 && k<28)bits(run-lengthBase[k],1+((k-8)>>2));
-        bits(0,5);
-      }else{symbol(v);run=1;}
-      i+=run;
-      if(packed.length>65000)return null;
-    }
-    symbol(256);if(available)packed.push(bucket&255);
+    const stream=new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate"));
+    const data=new Uint8Array(await new Response(stream).arrayBuffer());
+    if(data.length+57>65536)return null;
     function word(n){return [n>>>24,(n>>>16)&255,(n>>>8)&255,n&255];}
-    packed.push(...word((b*65536+a)>>>0));
     const file=[137,80,78,71,13,10,26,10];
     function chunk(type,data){
       file.push(...word(data.length));let crc=0xffffffff;
@@ -108,7 +80,7 @@ const docPilotScreens = (() => {
       for(const v of data){file.push(v);crc=crcTable[(crc^v)&255]^(crc>>>8);}
       file.push(...word((crc^0xffffffff)>>>0));
     }
-    chunk("IHDR",[...word(WIDTH),...word(HEIGHT),8,2,0,0,0]);chunk("IDAT",packed);chunk("IEND",[]);
+    chunk("IHDR",[...word(WIDTH),...word(HEIGHT),8,2,0,0,0]);chunk("IDAT",data);chunk("IEND",[]);
     let binary="";
     for(let i=0;i<file.length;i+=8192)binary+=String.fromCharCode(...file.slice(i,i+8192));
     return btoa(binary);
@@ -185,18 +157,25 @@ const docPilotScreens = (() => {
     });
     visit(alerts,(_,b)=>{box(b,10,9);if(b.w>36&&b.h>8)clipped(b,()=>text("Message affiché",b.x+5,b.y+Math.min(13,b.h-1),9,b.h<13?8:10,true));});
     ctx.restore();
-    const png=pngRGB(snapPalette(ctx));
-    return png && png.length<=Math.ceil(65536/3)*4 ? {time:Date.now(),image:png}:null;
+    // Geometry is frozen before navigation. Palette enforcement and PNG encoding run
+    // after the input event, outside the button's synchronous click path.
+    const frame={time:Date.now(),image:null};
+    frame.ready=new Promise(resolve=>window.setTimeout(resolve,0)).then(()=>pngRGB(ctx))
+      .then(image=>{frame.image=image;return frame;}).catch(()=>frame);
+    return frame;
   }
   function sample() {
     if(!installed)return;
     try {
       const frame=capture();
       if(!frame)return;
-      lastSample=Date.now();
-      if(history.length && history[history.length-1].image===frame.image){history[history.length-1]=frame;return;}
+      lastSample=frame.time;
       history.push(frame);
       if(history.length>3)history.shift();
+      void frame.ready.then(()=>{
+        const at=history.indexOf(frame);
+        if(at>0 && frame.image && history[at-1].image===frame.image)history.splice(at-1,1);
+      });
     } catch {}
   }
   function scheduleSample() {
@@ -247,7 +226,7 @@ const docPilotScreens = (() => {
     try {
       const all=entries();trim(all);
       for(const [id,entry] of all){
-        if(entry.sent || inFlight.has(id))continue;
+        if(entry.sent || inFlight.has(id) || gathering.has(id))continue;
         if(!Array.isArray(entry.frames)||!entry.frames.length||entry.frames.length>3||
           !entry.frames.every(f=>f && Object.keys(f).length===2 && Number.isInteger(f.age_ms) &&
             f.age_ms>=0 && f.age_ms<=MAX_AGE && typeof f.image==="string" && f.image.startsWith("iVBORw0KGgo") &&
@@ -266,19 +245,45 @@ const docPilotScreens = (() => {
       }
     } finally {flushing=false;}
   }
+  function payload(frames,now){
+    const unique=[];
+    for(const frame of frames){
+      if(!frame?.image)continue;
+      const same=unique.findIndex(previous=>previous.image===frame.image);
+      if(same>=0)unique.splice(same,1);
+      unique.push(frame);
+    }
+    return unique.slice(-3).map(frame=>({age_ms:Math.max(0,Math.min(MAX_AGE,now-frame.time)),image:frame.image}));
+  }
   function onIncident(id){
     if(!installed||!local()||!UUID.test(id))return false;
     const all=entries();trim(all);
-    if(all.has(id))return true;
-    // Snapshot synchronously before page navigation; save on this machine before network I/O.
+    if(all.has(id)||gathering.has(id))return true;
+    if(gathering.size>=8)return false;
     const now=Date.now();
     let current=null;
     try{current=capture();}catch{}
-    const frames=history.filter(f=>now-f.time>=0 && now-f.time<=MAX_AGE && f.image!==current?.image).slice(-2);
+    const frames=history.filter(f=>now-f.time>=0 && now-f.time<=MAX_AGE).slice(-2);
     if(current)frames.push(current);
     if(!frames.length)return false;
-    put(id,{time:now,frames:frames.map(f=>({age_ms:Math.max(0,Math.min(MAX_AGE,now-f.time)), image:f.image}))});
-    trim(entries());wakeSoon();
+    gathering.add(id);
+    const prior=payload(frames,now);
+    if(prior.length)put(id,{time:now,frames:prior});
+    // An HTTP failure can arrive one React paint before the red alert. Capture
+    // the actual alert if one appears, with the original views as a durable fallback.
+    const previousAlerts=new Set(document.querySelectorAll(alerts));
+    const settled=new Promise(resolve=>window.setTimeout(resolve,120)).then(()=>{
+      if(current && !modalOpen() && Array.from(document.querySelectorAll(alerts)).some(el=>!previousAlerts.has(el))){
+        const after=capture();
+        if(after)frames.push(after);
+      }
+      return Promise.all(frames.map(frame=>frame.ready));
+    });
+    void settled.then(()=>{
+      const screenshots=payload(frames,now);
+      if(screenshots.length)put(id,{time:now,frames:screenshots});
+      trim(entries());
+    }).catch(()=>{}).finally(()=>{gathering.delete(id);wakeSoon();});
     return true;
   }
   function install(){
