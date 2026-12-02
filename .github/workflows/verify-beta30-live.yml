@@ -1,0 +1,49 @@
+name: Verify public DocPilot beta 30 in-app update
+on:
+  push:
+    branches: ['codex/docpilot-beta30-live-verification']
+    paths: ['.github/workflows/verify-beta30-live.yml']
+permissions:
+  contents: read
+jobs:
+  live-in-app-upgrade:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify public app version and download Windows packages
+        shell: pwsh
+        run: |
+          $channel='https://seo-web.ch/docpilot-support/version.php'
+          $found=$false
+          for ($i=0; $i -lt 8; $i++) {
+            try {
+              $result=Invoke-RestMethod $channel -Headers @{'Cache-Control'='no-cache'} -TimeoutSec 15
+              Write-Output ("Public channel: " + ($result | ConvertTo-Json -Compress))
+              if($result.version -eq 'v0.1.0-beta.30' -and $result.stale -eq $false) {$found=$true;break}
+            } catch { Write-Output ("Version channel check: " + $_.Exception.Message) }
+            Start-Sleep -Seconds 10
+          }
+          if(-not $found) { throw 'The app update channel does not return a fresh beta 30' }
+          New-Item -ItemType Directory -Force release-package/beta30 | Out-Null
+          gh release download v0.1.0-beta.29 --pattern DocPilot-Windows-portable.zip --output release-package/base29.zip
+          if($LASTEXITCODE){throw 'Official beta 29 download failed'}
+          gh release download v0.1.0-beta.30 --pattern DocPilot-Windows-portable.zip --dir release-package/beta30
+          if($LASTEXITCODE){throw 'Official beta 30 download failed'}
+          $zip=(Resolve-Path 'release-package/beta30/DocPilot-Windows-portable.zip').Path
+          if ((Get-FileHash $zip).Hash.ToLowerInvariant() -ne 'e25891a3cb1fb6e6090e79073ae8a1e769ed4f5fd4cfed996b24899048f9adfe'){throw 'Public beta 30 hash mismatch'}
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive=[IO.Compression.ZipFile]::OpenRead($zip)
+          $asset='index-CEFd-v_U.support-beta30.js'
+          try {
+            $entry=$archive.GetEntry('web/assets/'+$asset)
+            if(-not $entry){throw 'Frontend file missing from published ZIP'}
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,(Join-Path (Split-Path $zip) $asset))
+          } finally {$archive.Dispose()}
+      - name: Let the installed DocPilot app discover and install the public beta 30
+        shell: pwsh
+        run: |
+          & tools/beta30/test_windows.ps1 -BaseZip release-package/base29.zip -Output release-package/beta30 -From 29 -Published
