@@ -13,16 +13,83 @@ if(Test-Path -LiteralPath $target){$target=(Get-Item -LiteralPath $target).FullN
 $installedExe = Join-Path $target 'DocPilot.exe'
 if (-not $RecoverBackup -and -not (Test-Path -LiteralPath (Join-Path $source 'DocPilot.exe'))) { throw 'Extrayez le paquet DocPilot avant installation.' }
 
+function Get-NativeProcessImage([int]$processId) {
+    # PROCESS_QUERY_LIMITED_INFORMATION is sufficient, including across process bitness.
+    try {
+        if(-not ('DocPilotSetup.ProcessImage' -as [type])){
+            Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+namespace DocPilotSetup {
+    public static class ProcessImage {
+        [DllImport("kernel32.dll", SetLastError=true)]
+        private static extern IntPtr OpenProcess(uint access, bool inherit, int id);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
+        private static extern bool QueryFullProcessImageNameW(IntPtr handle, int flags, StringBuilder name, ref int size);
+        [DllImport("kernel32.dll")]
+        private static extern bool CloseHandle(IntPtr handle);
+        public static string Get(int id) {
+            IntPtr handle=OpenProcess(0x1000, false, id);
+            if (handle==IntPtr.Zero) return null;
+            try {
+                int size=32768;
+                var name=new StringBuilder(size);
+                return QueryFullProcessImageNameW(handle, 0, name, ref size) ? name.ToString() : null;
+            } finally { CloseHandle(handle); }
+        }
+    }
+}
+'@
+        }
+        return [DocPilotSetup.ProcessImage]::Get($processId)
+    } catch { return $null }
+}
+function Get-ProcessImagePath([int]$processId) {
+    if($processId -lt 1){return $null}
+    $process=$null
+    try {
+        $process=Get-Process -Id $processId -ErrorAction SilentlyContinue
+        if($process -and $process.Path){return $process.Path}
+    } catch {} finally {
+        if($process -is [Diagnostics.Process]){$process.Dispose()}
+    }
+    return Get-NativeProcessImage $processId
+}
+function Test-InstalledImage([string]$image) {
+    if(-not $image){return $false}
+    try {return [IO.Path]::GetFullPath($image).Equals([IO.Path]::GetFullPath($installedExe),[StringComparison]::OrdinalIgnoreCase)}
+    catch {return $false}
+}
 function Get-InstalledProcesses {
-    # CIM also sees the one-file bootloader and its child; never trust a stale snapshot.
-    @(Get-CimInstance Win32_Process -Filter "Name = 'DocPilot.exe'" | Where-Object {
-        if (-not $_.ExecutablePath) { throw 'Impossible de vérifier un processus DocPilot. Fermez-le puis réessayez.' }
-        [IO.Path]::GetFullPath($_.ExecutablePath) -eq [IO.Path]::GetFullPath($installedExe)
-    })
+    # An inaccessible/disappeared PID is not evidence that this installation owns it.
+    # Exclusive preflight and atomic File.Replace independently protect the files on disk.
+    foreach($item in @(Get-CimInstance Win32_Process -Filter "Name = 'DocPilot.exe'" -ErrorAction SilentlyContinue)) {
+        $image=$item.ExecutablePath
+        if(-not $image){$image=Get-ProcessImagePath ([int]$item.ProcessId)}
+        if(Test-InstalledImage $image){$item}
+    }
+}
+function Test-InstalledListener($processes) {
+    $ids=@($processes | ForEach-Object {[int]$_.ProcessId})
+    $listeners=@(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue | Where-Object {$_.LocalAddress -in @('127.0.0.1','0.0.0.0','::')})
+    if(-not $listeners.Count){return $false}
+    foreach($listener in $listeners){
+        if($ids -notcontains [int]$listener.OwningProcess){return $false}
+    }
+    return $true
 }
 $running = @(Get-InstalledProcesses)
 if ($running.Count -gt 0) {
     Write-Host 'Fermeture de DocPilot ; les traitements en cours doivent se terminer...'
+    # Only send a shutdown request to a listener whose PID belongs to this install.
+    $listenerDeadline=[DateTime]::UtcNow.AddSeconds(5)
+    while ($running.Count -gt 0 -and -not (Test-InstalledListener $running)) {
+        if([DateTime]::UtcNow -ge $listenerDeadline){throw 'Fermez cette instance de DocPilot puis relancez le programme d''installation. Le service local ne peut pas être identifié.'}
+        Start-Sleep -Milliseconds 250
+        $running=@(Get-InstalledProcesses)
+    }
+    if($running.Count -gt 0){
     try {
         $response = Invoke-RestMethod 'http://127.0.0.1:8765/api/v1/system/quit' -Method Post -ContentType 'application/json' -Body '{"quit":true}' -TimeoutSec 10
         if ($response.status -ne 'stopping') { throw 'Arrêt non confirmé.' }
@@ -33,6 +100,7 @@ if ($running.Count -gt 0) {
         $running = @(Get-InstalledProcesses)
         if ([DateTime]::UtcNow -ge $deadline -and $running.Count -gt 0) { throw 'DocPilot termine encore un traitement. Réessayez une fois fermé.' }
     } while ($running.Count -gt 0)
+    }
 }
 
 # Stage and verify the entire program before replacing the installed folder.

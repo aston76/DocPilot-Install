@@ -75,6 +75,15 @@ function Download-Archive([string]$url,[string]$destination) {
     $resolved=Invoke-RestMethod "$api/support/resolve" -Method Post -ContentType 'application/json' -Body (@{reference=$r.reference}|ConvertTo-Json -Compress)
     if (-not (Invoke-RestMethod "$api/support/status?reference=$($r.reference)").resolved) { throw 'Retest not recorded' }
     Write-Output "PASS: update, canonical marker, data, support queue and retest. Public upgrade: $Published"
+} catch {
+    Write-Output 'Windows test failure: inspecting the isolated installation'
+    foreach ($name in @('update-state.json','installer-error.log','updater.log','startup.log','runtime.log')) {
+        $file=Join-Path $data $name
+        if (Test-Path -LiteralPath $file) { Write-Output $name; Get-Content -LiteralPath $file -Tail 12 }
+    }
+    $clientProcesses=@(Get-Process -Name DocPilot -ErrorAction SilentlyContinue)
+    foreach($child in $clientProcesses){ Write-Output "DocPilot PID $($child.Id), target matches: $($child.Path -eq $exe)" }
+    throw
 } finally {
     try { $null=Invoke-RestMethod "$api/system/quit" -Method Post -ContentType 'application/json' -Body '{"quit":true}' -TimeoutSec 5 } catch {}
     Start-Sleep -Seconds 2

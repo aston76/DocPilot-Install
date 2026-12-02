@@ -4,6 +4,43 @@ $root=Join-Path $env:TEMP ('DocPilot-transaction-test-'+[Guid]::NewGuid().ToStri
 $originalLocal=$env:LOCALAPPDATA
 $originalApp=$env:APPDATA
 function Assert([bool]$condition,[string]$message){if(-not $condition){throw $message}}
+# Exercise the production identity helpers in isolation, with no real shutdown request.
+& {
+    $tokens=$null
+    $errors=$null
+    $tree=[Management.Automation.Language.Parser]::ParseFile((Join-Path $repo 'Install-DocPilot.ps1'),[ref]$tokens,[ref]$errors)
+    Assert (-not $errors.Count) 'Invalid installer syntax'
+    $helpers=@('Get-NativeProcessImage','Get-ProcessImagePath','Test-InstalledImage','Get-InstalledProcesses','Test-InstalledListener')
+    foreach($name in $helpers){
+        $ast=$tree.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
+        Assert ($null -ne $ast) ('Missing helper: '+$name)
+        . ([scriptblock]::Create($ast.Extent.Text))
+    }
+    if([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT){
+        $own=Get-NativeProcessImage $PID
+        Assert ([string]::Equals($own,[Diagnostics.Process]::GetCurrentProcess().MainModule.FileName,[StringComparison]::OrdinalIgnoreCase)) 'Limited-rights native image lookup failed on this process'
+    }
+    $installedExe=Join-Path $repo 'expected/DocPilot.exe'
+    $foreignExe=Join-Path $repo 'other/DocPilot.exe'
+    $nativeCalls=[System.Collections.Generic.List[int]]::new()
+    function Get-CimInstance {
+        @([pscustomobject]@{ProcessId=71;ExecutablePath=$installedExe},
+          [pscustomobject]@{ProcessId=72;ExecutablePath=$null},
+          [pscustomobject]@{ProcessId=73;ExecutablePath=''},
+          [pscustomobject]@{ProcessId=74;ExecutablePath=$null},
+          [pscustomobject]@{ProcessId=75;ExecutablePath=$foreignExe})
+    }
+    function Get-Process {param([int]$Id) if($Id -eq 72){[pscustomobject]@{Path=$installedExe}}}
+    function Get-NativeProcessImage {param([int]$processId) $nativeCalls.Add($processId);if($processId -eq 73){return $installedExe}}
+    $found=@(Get-InstalledProcesses)
+    Assert ((($found | ForEach-Object {$_.ProcessId}) -join ',') -eq '71,72,73') 'CIM, Get-Process, native fallback or vanished PID mismatch'
+    Assert (($nativeCalls -join ',') -eq '73,74') 'Native fallback used for the wrong processes'
+    $socket=[pscustomobject]@{Owner=73}
+    function Get-NetTCPConnection {[pscustomobject]@{LocalAddress='127.0.0.1';OwningProcess=$socket.Owner}}
+    Assert (Test-InstalledListener $found) 'Verified application listener was rejected'
+    $socket.Owner=75
+    Assert (-not (Test-InstalledListener $found)) 'Foreign listener would receive shutdown'
+}
 try {
     $env:LOCALAPPDATA=Join-Path $root 'local'
     $env:APPDATA=Join-Path $root 'roaming'
