@@ -1,0 +1,68 @@
+{
+  "event": [
+    "api.error",
+    "archive.error",
+    "filing.archive_blocked",
+    "filing.error",
+    "filing.proposal_error",
+    "import.empty_drop",
+    "import.error",
+    "import.pdf_link",
+    "scan.error",
+    "support.manual",
+    "support.retest",
+    "ui.error",
+    "ui.unhandled_rejection"
+  ],
+  "stage": [
+    "archive",
+    "filing",
+    "import",
+    "interface",
+    "scan",
+    "support"
+  ],
+  "status": [
+    "blocked",
+    "cancelled",
+    "error",
+    "failed",
+    "resolved",
+    "unavailable"
+  ],
+  "source": [
+    "backend",
+    "browser",
+    "drop",
+    "manual",
+    "picker",
+    "scanner"
+  ],
+  "code": [
+    "archive_incomplete",
+    "archive_unreadable",
+    "device_unavailable",
+    "empty_drop",
+    "http_error",
+    "internal_error",
+    "network_error",
+    "pdf_link",
+    "permission_denied",
+    "script_error",
+    "sqlite_busy",
+    "sqlite_error",
+    "timeout_10060",
+    "unhandled_rejection",
+    "user_confirmed",
+    "user_report",
+    "wia_busy",
+    "wia_communication",
+    "wia_cover",
+    "wia_driver",
+    "wia_empty",
+    "wia_jam",
+    "wia_lamp",
+    "wia_offline",
+    "wia_warmup"
+  ]
+}
