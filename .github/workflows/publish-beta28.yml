@@ -21,8 +21,15 @@ jobs:
           php -l tools/beta28/collector/events.php
           php tools/beta28/collector/test_version.php
           python3 -m unittest discover -s tools/beta28/collector -v
+  transaction:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise interrupted file replacement and rollback on NTFS
+        shell: powershell
+        run: '& tools/beta28/test_installer_transaction.ps1'
   windows:
-    needs: support-tools
+    needs: [support-tools, transaction]
     runs-on: windows-2022
     timeout-minutes: 35
     permissions:
@@ -66,7 +73,6 @@ jobs:
           python -m unittest discover -s tools/beta28 -p 'test_action_update.py' -v
           if ($LASTEXITCODE) { throw 'Action update gate failed' }
           & tools/beta28/test_delta_fallback.ps1
-          & tools/beta28/test_installer_transaction.ps1
       - name: Run the incremental updater against the actual Windows installation
         shell: pwsh
         run: '& tools/beta28/test_windows.ps1 -BaseZip release-package/base/beta27.zip -Output release-package/beta28'

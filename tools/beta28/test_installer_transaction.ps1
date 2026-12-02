@@ -46,18 +46,22 @@ try {
     Set-Content (Join-Path $package 'DocPilot.exe') 'third-executable'
     Set-Content (Join-Path $package '00-support.dat') 'updated-support'
     Set-Content (Join-Path $package 'version.json') '{"version":"v0.1.0-beta.29"}'
-    $script:queries=0
-    $script:lateLock=$null
+    # The mock is called from the child installer script. Mutate a shared state object so
+    # the outer test always owns and disposes the exact stream acquired in the child scope.
+    $lockState=[pscustomobject]@{Queries=0;Stream=$null;Path=(Join-Path $target 'web\index.html')}
     function Get-CimInstance {
-        $script:queries++
-        if($script:queries -eq 2){$script:lateLock=[IO.File]::Open((Join-Path $target 'web\index.html'),'Open','Read','None')}
+        $lockState.Queries++
+        if($lockState.Queries -eq 2){$lockState.Stream=[IO.File]::Open($lockState.Path,'Open','Read','None')}
         @()
     }
     try {
         $failed=$false
         try { & $installer } catch {$failed=$true}
+        Assert ($null -ne $lockState.Stream) 'Late sharing violation was never injected'
         Assert $failed 'Late lock must fail replacement'
-    } finally {if($script:lateLock){$script:lateLock.Dispose()}}
+    } finally {if($null -ne $lockState.Stream){$lockState.Stream.Dispose()}}
+    $released=[IO.File]::Open($lockState.Path,'Open','ReadWrite','None')
+    $released.Dispose()
     Assert ((Get-Content (Join-Path $target 'DocPilot.exe') -Raw).Trim() -eq 'new-executable') 'Partial rollback changed executable'
     Assert ((Get-Content (Join-Path $target '00-support.dat') -Raw).Trim() -eq 'first-support') 'Partial rollback did not restore earlier replaced file'
     Assert (@(Get-ChildItem (Split-Path $target) -Filter 'DocPilot-backup-*').Count -eq 0) 'Successful rollback left backup'
