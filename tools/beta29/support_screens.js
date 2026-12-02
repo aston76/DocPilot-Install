@@ -49,7 +49,69 @@ const docPilotScreens = (() => {
       }
       const entry=rgb[index]; bytes[i]=entry[0]; bytes[i+1]=entry[1]; bytes[i+2]=entry[2]; bytes[i+3]=255;
     }
-    context.putImageData(frame,0,0);
+    return bytes;
+  }
+  // Encode the already quantized bytes directly. Some browsers perturb the pixels a
+  // second time during canvas.toDataURL(), after the privacy palette was enforced.
+  const crcTable=Uint32Array.from({length:256},(_,n)=>{
+    for(let i=0;i<8;i++)n=(n>>>1)^((n&1)?0xedb88320:0);
+    return n>>>0;
+  });
+  const lengthBase=[3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];
+  const lengthCode=new Uint8Array(259);
+  for(let k=0;k<lengthBase.length;k++)lengthCode.fill(k,lengthBase[k],lengthBase[k+1]||259);
+  const fixed=Array.from({length:288},(_,n)=>{
+    const bits=n<144?8:n<256?9:n<280?7:8;
+    const code=n<144?n+48:n<256?n+256:n<280?n-256:n-88;
+    let reversed=0;
+    for(let b=0;b<bits;b++)reversed=(reversed<<1)|((code>>>b)&1);
+    return [reversed,bits];
+  });
+  function pngRGB(pixels){
+    // PNG Sub filter gives long zero runs for our flat colors. A fixed-Huffman
+    // DEFLATE block uses distance 1 for repeated bytes; no external codec is needed.
+    const stride=WIDTH*3+1, raw=new Uint8Array(stride*HEIGHT);
+    let a=1,b=0;
+    for(let y=0;y<HEIGHT;y++){
+      const row=y*stride;raw[row]=1;
+      for(let x=0;x<WIDTH;x++){
+        const pos=(y*WIDTH+x)*4;
+        for(let c=0;c<3;c++)raw[row+1+x*3+c]=pixels[pos+c]-(x?pixels[pos-4+c]:0);
+      }
+      for(let i=row;i<row+stride;i++){a+=raw[i];b+=a;}
+      a%=65521;b%=65521;
+    }
+    const packed=[120,1];let bucket=0,available=0;
+    function bits(value,n){bucket|=value<<available;available+=n;while(available>=8){packed.push(bucket&255);bucket>>>=8;available-=8;}}
+    function symbol(v){const f=fixed[v];bits(f[0],f[1]);}
+    bits(3,3);
+    for(let i=0;i<raw.length;){
+      const v=raw[i];let run=0;
+      if(i && raw[i-1]===v && raw[i+1]===v && raw[i+2]===v){
+        const end=Math.min(i+258,raw.length);
+        let j=i+3;while(j<end && raw[j]===v)j++;
+        run=j-i;
+        const k=lengthCode[run];symbol(257+k);
+        if(k>=8 && k<28)bits(run-lengthBase[k],1+((k-8)>>2));
+        bits(0,5);
+      }else{symbol(v);run=1;}
+      i+=run;
+      if(packed.length>65000)return null;
+    }
+    symbol(256);if(available)packed.push(bucket&255);
+    function word(n){return [n>>>24,(n>>>16)&255,(n>>>8)&255,n&255];}
+    packed.push(...word((b*65536+a)>>>0));
+    const file=[137,80,78,71,13,10,26,10];
+    function chunk(type,data){
+      file.push(...word(data.length));let crc=0xffffffff;
+      for(const c of type){const value=c.charCodeAt(0);file.push(value);crc=crcTable[(crc^value)&255]^(crc>>>8);}
+      for(const v of data){file.push(v);crc=crcTable[(crc^v)&255]^(crc>>>8);}
+      file.push(...word((crc^0xffffffff)>>>0));
+    }
+    chunk("IHDR",[...word(WIDTH),...word(HEIGHT),8,2,0,0,0]);chunk("IDAT",packed);chunk("IEND",[]);
+    let binary="";
+    for(let i=0;i<file.length;i+=8192)binary+=String.fromCharCode(...file.slice(i,i+8192));
+    return btoa(binary);
   }
   function capture() {
     const root=document.getElementById("root");
@@ -123,8 +185,7 @@ const docPilotScreens = (() => {
     });
     visit(alerts,(_,b)=>{box(b,10,9);if(b.w>36&&b.h>8)clipped(b,()=>text("Message affiché",b.x+5,b.y+Math.min(13,b.h-1),9,b.h<13?8:10,true));});
     ctx.restore();
-    snapPalette(ctx);
-    const png=canvas.toDataURL("image/png").split(",")[1];
+    const png=pngRGB(snapPalette(ctx));
     return png && png.length<=Math.ceil(65536/3)*4 ? {time:Date.now(),image:png}:null;
   }
   function sample() {

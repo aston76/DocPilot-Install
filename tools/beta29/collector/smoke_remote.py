@@ -239,7 +239,7 @@ def main():
     args=parser.parse_args()
     try:
         token=args.token_file.read_text(encoding="ascii").strip() if args.token_file else None
-        require(token is None or re.fullmatch(r"[0-9a-fA-F]{64}",token), "Invalid read token file")
+        require(token is None or re.fullmatch(r"[!-~]{64}",token), "Invalid read token file")
         result=smoke(remote_transport(args.base_url),args.frames,token,args.verify_event)
         result["platform"]=platform.system()
         line=json.dumps(result,sort_keys=True)

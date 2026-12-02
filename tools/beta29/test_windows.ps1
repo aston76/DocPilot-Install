@@ -123,6 +123,22 @@ try {
     if($ticket.reference -notmatch '^DP-[A-F0-9]{12}$' -or $ticket.event_id -ne $uid -or $ticket.delivered -or $retry.reference -ne $ticket.reference -or $retry.event_id -ne $uid){throw 'Packaged support event failed to correlate idempotently'}
     $state=Invoke-RestMethod "$api/support/status?reference=$($ticket.reference)&event_id=$uid"
     if($state.reference -ne $ticket.reference -or $state.event_id -ne $uid -or $state.version -ne $version){throw 'Packaged local support trail is inconsistent'}
+    # Locally generated empty template only; exercise Pillow and the compiled PNG codec in the actual exe.
+    Add-Type -AssemblyName System.Drawing
+    $bitmap=[Drawing.Bitmap]::new(800,500,[Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $graphics=[Drawing.Graphics]::FromImage($bitmap)
+    $stream=[IO.MemoryStream]::new()
+    try {
+        $graphics.Clear([Drawing.ColorTranslator]::FromHtml('#F4F6F7'))
+        foreach($band in @(@(0,26,'#29444F'),@(480,1,'#B8C4CA'),@(481,19,'#E2ECEE'))){
+            $brush=[Drawing.SolidBrush]::new([Drawing.ColorTranslator]::FromHtml($band[2]))
+            try {$graphics.FillRectangle($brush,0,[int]$band[0],800,[int]$band[1])} finally {$brush.Dispose()}
+        }
+        $bitmap.Save($stream,[Drawing.Imaging.ImageFormat]::Png)
+        $screens=@{event_id=$uid;frames=@(@{age_ms=0;image=[Convert]::ToBase64String($stream.ToArray())})}|ConvertTo-Json -Depth 5 -Compress
+        $receipt=Invoke-RestMethod "$api/support/screens" -Method Post -ContentType 'application/json' -Body $screens
+        if($receipt.event_id -ne $uid -or $receipt.stored -ne $true){throw 'Compiled Windows app did not persist the masked snapshot'}
+    } finally {$stream.Dispose();$graphics.Dispose();$bitmap.Dispose()}
     Write-Output "PASS. From $baseline to $version. Public=$Published. Observed incremental=$($seen.Delta), full=$($seen.Full). Guided help, frontend and data integrity verified."
 } catch {
     foreach($name in @('update-state.json','updater.log','installer-error.log','startup.log','runtime.log')){

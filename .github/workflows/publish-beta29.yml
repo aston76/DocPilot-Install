@@ -48,10 +48,16 @@ jobs:
       - name: Test guided help, reporting, action checks and filing in the assembled frontend
         shell: pwsh
         run: |
-          python -m pip install fastapi==0.143.0 httpx==0.28.1 Pillow
+          python -m pip install fastapi==0.143.0 httpx==0.28.1 Pillow playwright
           if ($LASTEXITCODE) { throw 'Test dependencies failed' }
           python -m unittest discover -s tools/beta29 -p 'test_support_triage.py' -v
           if ($LASTEXITCODE) { throw 'Support triage tests failed' }
+          python -m unittest discover -s tools/beta29/collector -p 'test_smoke_remote.py' -v
+          if ($LASTEXITCODE) { throw 'Screenshot receiver fixture failed' }
+          python -m playwright install --only-shell chromium
+          if ($LASTEXITCODE) { throw 'Browser for masked-view verification unavailable' }
+          python tools/beta29/test_screens_browser.py
+          if ($LASTEXITCODE) { throw 'Masked browser snapshots failed privacy, receipt or offline checks' }
           $bundle='release-package/beta29/index-CEFd-v_U.support-beta29.js'
           Copy-Item $bundle release-package/check.mjs
           node --check release-package/check.mjs
