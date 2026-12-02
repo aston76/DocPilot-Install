@@ -60,6 +60,8 @@ class Beta30(unittest.TestCase):
             self.assertEqual(sorted(x.name for x in Path(d).iterdir()),["archive-diagnostic.key"])
             self.assertEqual(mod.beta30_archive_diagnostic(path,{"scan_message":"Dossier de travail non configuré"},
                                                             "archive_incomplete")["site"],"d30010000000")
+            self.assertEqual(mod.beta30_archive_diagnostic(path,{"scan_message":"Vérifiez le dossier de travail pour démarrer le scan SHA-256."},
+                                                            "archive_incomplete")["site"],"d30000000000")
 
 if __name__ == "__main__":
     unittest.main()

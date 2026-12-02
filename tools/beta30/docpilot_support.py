@@ -564,7 +564,7 @@ def beta30_archive_diagnostic(folder, payload, code):
     if isinstance(raw_detail, str):
         values.append(raw_detail)
     markers = (
-        ("dossier de travail non configuré", 1), ("vérifiez le dossier de travail pour démarrer", 1),
+        ("dossier de travail non configuré", 1),
         ("dossier de travail inaccessible", 2), ("archive incorrecte ou inaccessible", 2),
         ("accès refusé", 4), ("access is denied", 4), ("permission denied", 4),
         ("fichier uniquement en ligne : rendez-le disponible hors connexion pour le vérifier.", 8),
