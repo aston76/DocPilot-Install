@@ -1,0 +1,92 @@
+name: Verify and release DocPilot beta 30
+on:
+  pull_request:
+    paths: ['tools/beta30/**', '.github/workflows/publish-beta30.yml']
+  push:
+    branches: [main, 'codex/docpilot-beta30-diagnostics']
+    paths: ['tools/beta30/**', '.github/workflows/publish-beta30.yml']
+permissions:
+  contents: read
+concurrency:
+  group: docpilot-beta30-${{ github.ref }}
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      DOCPILOT_BETA29_SHA256: 2a185bc9ebfe3c7255d7350a20bc8d3ba34c7defe4c1fc36218b8daeb312ab2c
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test sanitized incidents, compatible envelopes and intact case references
+        shell: pwsh
+        run: |
+          python -m pip install fastapi==0.143.0 httpx==0.28.1 Pillow
+          if ($LASTEXITCODE) { throw 'Test dependencies failed' }
+          $env:PYTHONPATH=Join-Path $PWD 'tools/beta28'
+          python -m unittest discover -s tools/beta30 -p test_beta30.py -v
+          if ($LASTEXITCODE) { throw 'Diagnostic tests failed' }
+      - name: Build official-baseline full and differential packages
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release-package/beta30 | Out-Null
+          gh release download v0.1.0-beta.29 --pattern DocPilot-Windows-portable.zip --output release-package/base29.zip
+          if ($LASTEXITCODE) { throw 'Official beta 29 download failed' }
+          python tools/beta30/build_release.py release-package/base29.zip release-package/beta30
+          if ($LASTEXITCODE) { throw 'Build failed' }
+      - name: Test Windows update, restart and preservation
+        shell: pwsh
+        run: |
+          & tools/beta30/test_windows.ps1 -BaseZip release-package/base29.zip -Output release-package/beta30 -From 29
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docpilot-beta30-release
+          path: |
+            release-package/beta30/DocPilot-Windows-portable.zip
+            release-package/beta30/DocPilot-Windows-portable.zip.sha256
+            release-package/beta30/DocPilot-from-v0.1.0-beta.29.zip
+            release-package/beta30/DocPilot-Update.ps1
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+  publish:
+    needs: windows
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: docpilot-beta30-release
+          path: release-package/beta30
+      - name: Publish only the verified package
+        shell: pwsh
+        run: |
+          $tag='v0.1.0-beta.30'
+          $list=gh release list --limit 100 --json tagName,isDraft | ConvertFrom-Json
+          if ($LASTEXITCODE) { throw 'Release lookup failed' }
+          if ($list | Where-Object tagName -eq $tag) { throw 'Beta 30 tag already in use; no overwrite' }
+          gh release create $tag --draft --prerelease --target $env:GITHUB_SHA --title 'DocPilot Windows beta 30 – diagnostic de classement' --notes-file tools/beta30/RELEASE_NOTES.md
+          if ($LASTEXITCODE) { throw 'Draft creation failed' }
+          $files=@(Get-ChildItem release-package/beta30 -File)
+          if ($files.Count -ne 4) { throw 'Unexpected release contents' }
+          gh release upload $tag @($files.FullName)
+          if ($LASTEXITCODE) { throw 'Asset upload failed' }
+          $draft=gh release view $tag --json assets,isDraft,targetCommitish | ConvertFrom-Json
+          if ($LASTEXITCODE -or -not $draft.isDraft -or $draft.targetCommitish -ne $env:GITHUB_SHA) { throw 'Unexpected release draft' }
+          foreach ($file in $files) {
+            $asset=@($draft.assets | Where-Object name -eq $file.Name)
+            $digest='sha256:'+ (Get-FileHash $file.FullName).Hash.ToLowerInvariant()
+            if ($asset.Count -ne 1 -or $asset[0].digest -ne $digest) { throw "Invalid uploaded asset: $($file.Name)" }
+          }
+          gh release edit $tag --draft=false --prerelease
+          if ($LASTEXITCODE) { throw 'Release activation failed' }
