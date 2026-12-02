@@ -7,7 +7,7 @@ const docPilotActionGate = (() => {
   const screenNames = ["home","documents","import","scanner","pc","settings","history"];
   const defaults = {page:"home", section:"storage", filter:"all", id:null};
   const inputTypes = ["text","search","number","date","email","tel","url","time","month","week"];
-  const bypass = "#docpilot-support-dialog,#docpilot-support-button,[data-docpilot-support],#docpilot-action-notice,.pilot-update,.pilot-update-modal,.pilot-quit";
+  const bypass = "#docpilot-support-dialog,#docpilot-support-button,[data-docpilot-support],#docpilot-action-notice,.pilot-update,.pilot-update-modal,[aria-labelledby=update-title],.pilot-quit,[data-docpilot-quit]";
   const moduleSrc = [...document.scripts].find(script=>script.type==="module" && script.src)?.src;
   const moduleId = moduleSrc ? new URL(moduleSrc,location.href).pathname.split("/").at(-1) : null;
   let route = {...defaults};
@@ -37,7 +37,13 @@ const docPilotActionGate = (() => {
   const resume = {...route};
   function view(page, section, filter, id) {
     if (route.page !== page || route.section !== section || route.id !== id) dirty.clear();
-    route = {page, section, filter, id:Number.isSafeInteger(id) && id>0 ? id : null};
+    route = {page, section, filter, id:Number.isSafeInteger(id) && id>0 ? id : null,
+      scanId:page==="scanner" ? route.scanId : null, scanDuplicate:page==="scanner" && route.scanDuplicate===true};
+  }
+  function scanView(id,duplicate) {
+    if(route.page!=="scanner")return;
+    route.scanId=Number.isSafeInteger(id) && id>0 ? id : null;
+    route.scanDuplicate=duplicate===true;
   }
   function formFields(doc) {
     return [...doc.querySelectorAll("input,textarea,select")].filter(field=>
@@ -224,7 +230,7 @@ const docPilotActionGate = (() => {
   function onClick(event) {
     const target=selectors(event);
     if(!target || event.button!==0)return;
-    const control=target.closest('button, a[href], [role="button"], summary, label.pilot-file-picker,input[type="file"],input[type="checkbox"],input[type="radio"]');
+    const control=target.closest('button, a[href], [role="button"], .browser-crumbs .crumb, .browser-list li, summary, label.pilot-file-picker,input[type="file"],input[type="checkbox"],input[type="radio"]');
     if(!control || control.disabled || control.closest(bypass))return;
     const picker=control.matches('input[type="file"]')?control:control.querySelector('input[type="file"]');
     stop(event);
@@ -291,7 +297,7 @@ const docPilotActionGate = (() => {
     },true);
   }
   attach(window);
-  return {resume,view};
+  return {resume,view,scanView};
 })();
 """
 
@@ -308,5 +314,13 @@ def patch_action_update_ui(bundle):
          .replace("[u,d]=N.useState(null)", "[u,d]=N.useState(docPilotActionGate.resume.id)"))
     once('[Z,me]=N.useState("storage"),te=N.useCallback', '[Z,me]=N.useState(docPilotActionGate.resume.section),te=N.useCallback')
     once("const navigate=(page,section,filter)=>", "docPilotActionGate.view(e,Z,n,u);\nconst navigate=(page,section,filter)=>")
+    once('const [documentId, setDocumentId] = N.useState(null);',
+         'const [documentId, setDocumentId] = N.useState(docPilotActionGate.resume.page==="scanner"?docPilotActionGate.resume.scanId||null:null);')
+    once('const [duplicate, setDuplicate] = N.useState(false);',
+         'const [duplicate, setDuplicate] = N.useState(docPilotActionGate.resume.page==="scanner" && docPilotActionGate.resume.scanDuplicate===true);')
+    anchor = 'const busy = state?.running || sending || probing || commandBusy;'
+    once(anchor, 'docPilotActionGate.scanView(documentId,duplicate);\n  ' + anchor)
+    once('const panel=document.createElement("div");\n panel.style.cssText="position:fixed;inset:0;z-index:99999;',
+         'const panel=document.createElement("div");panel.dataset.docpilotQuit="true";\n panel.style.cssText="position:fixed;inset:0;z-index:99999;')
     # Install listeners before the existing bundle's capture-phase drop handler.
     return ACTION_CHECK + "\n" + bundle

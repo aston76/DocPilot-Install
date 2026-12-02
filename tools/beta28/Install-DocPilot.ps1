@@ -55,7 +55,7 @@ function Restore-Program([string]$backupPath, $entries) {
     foreach($entry in @($entries | Sort-Object -Property order -Descending)) {
         $relative=[string]$entry.path
         $destination=[IO.Path]::GetFullPath((Join-Path $target $relative))
-        if(-not $destination.StartsWith($target.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Chemin de restauration invalide.'}
+        if(-not $destination.StartsWith($target.TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Chemin de restauration invalide.'}
         $saved=Join-Path $backupPath $relative
         try {
             if(Test-Path -LiteralPath $saved) {
