@@ -13,10 +13,8 @@ if(Test-Path -LiteralPath $target){$target=(Get-Item -LiteralPath $target).FullN
 $installedExe = Join-Path $target 'DocPilot.exe'
 if (-not $RecoverBackup -and -not (Test-Path -LiteralPath (Join-Path $source 'DocPilot.exe'))) { throw 'Extrayez le paquet DocPilot avant installation.' }
 
-function Get-NativeProcessImage([int]$processId) {
-    # PROCESS_QUERY_LIMITED_INFORMATION is sufficient, including across process bitness.
-    try {
-        if(-not ('DocPilotSetup.ProcessImage' -as [type])){
+function Initialize-ProcessImageApi {
+    if(-not ('DocPilotSetup.ProcessImage' -as [type])){
             Add-Type -TypeDefinition @'
 using System;
 using System.Text;
@@ -27,6 +25,13 @@ namespace DocPilotSetup {
         private static extern IntPtr OpenProcess(uint access, bool inherit, int id);
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
         private static extern bool QueryFullProcessImageNameW(IntPtr handle, int flags, StringBuilder name, ref int size);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
+        private static extern uint GetLongPathNameW(string path, StringBuilder result, uint size);
+        public static string LongPath(string path) {
+            var expanded=new StringBuilder(32768);
+            uint written=GetLongPathNameW(path,expanded,(uint)expanded.Capacity);
+            return written>0 && written<expanded.Capacity ? expanded.ToString() : null;
+        }
         [DllImport("kernel32.dll")]
         private static extern bool CloseHandle(IntPtr handle);
         public static string Get(int id) {
@@ -41,7 +46,12 @@ namespace DocPilotSetup {
     }
 }
 '@
-        }
+    }
+}
+function Get-NativeProcessImage([int]$processId) {
+    # PROCESS_QUERY_LIMITED_INFORMATION is sufficient, including across process bitness.
+    try {
+        Initialize-ProcessImageApi
         return [DocPilotSetup.ProcessImage]::Get($processId)
     } catch { return $null }
 }
@@ -58,8 +68,16 @@ function Get-ProcessImagePath([int]$processId) {
 }
 function Test-InstalledImage([string]$image) {
     if(-not $image){return $false}
-    try {return [IO.Path]::GetFullPath($image).Equals([IO.Path]::GetFullPath($installedExe),[StringComparison]::OrdinalIgnoreCase)}
-    catch {return $false}
+    try {
+        $actual=[IO.Path]::GetFullPath($image)
+        $expected=[IO.Path]::GetFullPath($installedExe)
+        if($actual.Equals($expected,[StringComparison]::OrdinalIgnoreCase)){return $true}
+        if($actual -notmatch '~[0-9]' -and $expected -notmatch '~[0-9]'){return $false}
+        Initialize-ProcessImageApi
+        $actual=[DocPilotSetup.ProcessImage]::LongPath($actual)
+        $expected=[DocPilotSetup.ProcessImage]::LongPath($expected)
+        return $actual -and $expected -and $actual.Equals($expected,[StringComparison]::OrdinalIgnoreCase)
+    } catch {return $false}
 }
 function Get-InstalledProcesses {
     # An inaccessible/disappeared PID is not evidence that this installation owns it.

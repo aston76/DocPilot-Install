@@ -10,7 +10,7 @@ function Assert([bool]$condition,[string]$message){if(-not $condition){throw $me
     $errors=$null
     $tree=[Management.Automation.Language.Parser]::ParseFile((Join-Path $repo 'Install-DocPilot.ps1'),[ref]$tokens,[ref]$errors)
     Assert (-not $errors.Count) 'Invalid installer syntax'
-    $helpers=@('Get-NativeProcessImage','Get-ProcessImagePath','Test-InstalledImage','Get-InstalledProcesses','Test-InstalledListener')
+    $helpers=@('Initialize-ProcessImageApi','Get-NativeProcessImage','Get-ProcessImagePath','Test-InstalledImage','Get-InstalledProcesses','Test-InstalledListener')
     foreach($name in $helpers){
         $ast=$tree.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
         Assert ($null -ne $ast) ('Missing helper: '+$name)
@@ -19,6 +19,13 @@ function Assert([bool]$condition,[string]$message){if(-not $condition){throw $me
     if([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT){
         $own=Get-NativeProcessImage $PID
         Assert ([string]::Equals($own,[Diagnostics.Process]::GetCurrentProcess().MainModule.FileName,[StringComparison]::OrdinalIgnoreCase)) 'Limited-rights native image lookup failed on this process'
+        $installedExe=Join-Path $repo 'Install-DocPilot.ps1'
+        $env:DOCPILOT_TEST_PATH=$installedExe
+        try {
+            $short=& $env:ComSpec /d /c 'for %I in ("%DOCPILOT_TEST_PATH%") do @echo %~sI'
+            Assert (Test-InstalledImage ($short.Trim())) 'Short and long names for the same file were not matched'
+        } finally { Remove-Item Env:DOCPILOT_TEST_PATH -ErrorAction SilentlyContinue }
+
     }
     $installedExe=Join-Path $repo 'expected/DocPilot.exe'
     $foreignExe=Join-Path $repo 'other/DocPilot.exe'
