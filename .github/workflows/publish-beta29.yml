@@ -1,0 +1,190 @@
+name: Verify and release DocPilot beta 29
+on:
+  pull_request:
+    paths: ['tools/beta29/**', '.github/workflows/publish-beta29.yml']
+  push:
+    branches: [main]
+    paths: ['tools/beta29/**', '.github/workflows/publish-beta29.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: docpilot-beta29-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    outputs:
+      public: ${{ steps.release.outputs.public }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check release state
+        id: release
+        shell: pwsh
+        run: |
+          $list=gh release list --limit 100 --json tagName,isDraft | ConvertFrom-Json
+          if ($LASTEXITCODE) { throw 'Release lookup failed' }
+          $exists=@($list | Where-Object {$_.tagName -eq 'v0.1.0-beta.29' -and -not $_.isDraft}).Count -gt 0
+          "public=$($exists.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - name: Build the Windows executable, frontend, full archive and verified delta
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release-package/base | Out-Null
+          gh release download v0.1.0-beta.28 --pattern DocPilot-Windows-portable.zip --output release-package/base/beta28.zip
+          if ($LASTEXITCODE) { throw 'Official baseline download failed' }
+          python tools/beta29/build_release.py release-package/base/beta28.zip release-package/beta29
+          if ($LASTEXITCODE) { throw 'Release build failed' }
+      - name: Test guided help, reporting, action checks and filing in the assembled frontend
+        shell: pwsh
+        run: |
+          python -m pip install fastapi==0.143.0 httpx==0.28.1 Pillow playwright
+          if ($LASTEXITCODE) { throw 'Test dependencies failed' }
+          python -m unittest discover -s tools/beta29 -p 'test_support_triage.py' -v
+          if ($LASTEXITCODE) { throw 'Support triage tests failed' }
+          python -m unittest discover -s tools/beta29/collector -p 'test_smoke_remote.py' -v
+          if ($LASTEXITCODE) { throw 'Screenshot receiver fixture failed' }
+          python -m playwright install --only-shell chromium
+          if ($LASTEXITCODE) { throw 'Browser for masked-view verification unavailable' }
+          python tools/beta29/test_screens_browser.py
+          if ($LASTEXITCODE) { throw 'Masked browser snapshots failed privacy, receipt or offline checks' }
+          $bundle='release-package/beta29/index-CEFd-v_U.support-beta29.js'
+          Copy-Item $bundle release-package/check.mjs
+          node --check release-package/check.mjs
+          if ($LASTEXITCODE) { throw 'Browser bundle failed to parse' }
+          foreach($script in @('tools/beta29/test_error_report.cjs','tools/beta29/test_surfaces.cjs','tools/beta28/test_action_update_ui.cjs','tools/beta29/test_filing_archive_ui.cjs')){
+            node $script release-package/check.mjs
+            if ($LASTEXITCODE) { throw "Regression in $script" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docpilot-beta29-release
+          path: release-package/beta29/
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  candidate-upgrades:
+    needs: build
+    if: needs.build.outputs.public != 'true'
+    runs-on: windows-2022
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline: ['26', '27', '28']
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: docpilot-beta29-release
+          path: release-package/beta29
+      - name: Verify the candidate with the installed baseline updater
+        shell: pwsh
+        env:
+          BASELINE: ${{ matrix.baseline }}
+        run: |
+          gh release download "v0.1.0-beta.$env:BASELINE" --pattern DocPilot-Windows-portable.zip --output release-package/base.zip
+          if ($LASTEXITCODE) { throw 'Baseline download failed' }
+          & tools/beta29/test_windows.ps1 -BaseZip release-package/base.zip -Output release-package/beta29 -From $env:BASELINE
+
+  publish:
+    needs: [build, candidate-upgrades]
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && needs.build.result == 'success' && (needs.candidate-upgrades.result == 'success' || needs.build.outputs.public == 'true')
+    runs-on: windows-2022
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: docpilot-beta29-release
+          path: release-package/beta29
+      - name: Publish verified assets without replacing an existing public version
+        shell: pwsh
+        run: |
+          $tag='v0.1.0-beta.29'
+          $folder='release-package/beta29'
+          $files=@('DocPilot-Windows-portable.zip','DocPilot-Windows-portable.zip.sha256','DocPilot-from-v0.1.0-beta.28.zip','DocPilot-Update.ps1')
+          $releases=gh release list --limit 100 --json tagName,isDraft | ConvertFrom-Json
+          if ($LASTEXITCODE) { throw 'Release lookup failed' }
+          $existing=@($releases | Where-Object tagName -eq $tag)
+          if($existing.Count -and -not $existing[0].isDraft) {
+            $public=gh release view $tag --json targetCommitish,assets | ConvertFrom-Json
+            if($LASTEXITCODE -or $public.targetCommitish -ne $env:GITHUB_SHA){throw 'Existing public tag belongs to another commit'}
+            foreach($name in $files){ if($name -notin $public.assets.name){throw "Public asset missing: $name"} }
+            Write-Output 'This exact commit already has a public release.'
+            exit 0
+          }
+          if(-not $existing.Count){
+            gh release create $tag --draft --prerelease --target $env:GITHUB_SHA --title 'DocPilot beta 29 – signalement des erreurs et aide guidée' --notes-file tools/beta29/RELEASE_NOTES.md
+            if($LASTEXITCODE){throw 'Draft creation failed'}
+          }
+          $draft=gh release view $tag --json targetCommitish,isDraft | ConvertFrom-Json
+          if($LASTEXITCODE -or -not $draft.isDraft -or $draft.targetCommitish -ne $env:GITHUB_SHA){throw 'Unexpected draft owner/commit'}
+          $paths=@($files | ForEach-Object {Join-Path $folder $_})
+          gh release upload $tag @paths --clobber
+          if($LASTEXITCODE){throw 'Draft upload failed'}
+          $draft=gh release view $tag --json assets,isDraft | ConvertFrom-Json
+          if($LASTEXITCODE -or -not $draft.isDraft -or $draft.assets.Count -ne $files.Count){throw 'Incorrect draft assets'}
+          foreach($name in $files){
+            $asset=@($draft.assets | Where-Object name -eq $name)
+            $digest='sha256:'+(Get-FileHash (Join-Path $folder $name)).Hash.ToLowerInvariant()
+            if($asset.Count -ne 1 -or $asset[0].state -ne 'uploaded' -or $asset[0].digest -ne $digest){throw "Asset integrity failure: $name"}
+          }
+          gh release edit $tag --draft=false --prerelease
+          if($LASTEXITCODE){throw 'Publication failed'}
+
+  public-upgrades:
+    needs: publish
+    if: always() && !cancelled() && needs.publish.result == 'success'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline: ['26', '27', '28']
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Watch the unmodified application discover and install the actual public update
+        shell: pwsh
+        env:
+          BASELINE: ${{ matrix.baseline }}
+        run: |
+          $folder='release-package/public'
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          gh release download v0.1.0-beta.29 --pattern DocPilot-Windows-portable.zip --dir $folder
+          if($LASTEXITCODE){throw 'Published full release unavailable'}
+          gh release download "v0.1.0-beta.$env:BASELINE" --pattern DocPilot-Windows-portable.zip --output release-package/base.zip
+          if($LASTEXITCODE){throw 'Baseline download failed'}
+          $bundle='index-CEFd-v_U.support-beta29.js'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip=[IO.Compression.ZipFile]::OpenRead((Resolve-Path "$folder/DocPilot-Windows-portable.zip"))
+          try { [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry("web/assets/$bundle"),(Join-Path (Resolve-Path $folder) $bundle)) } finally { $zip.Dispose() }
+          & tools/beta29/test_windows.ps1 -BaseZip release-package/base.zip -Output $folder -From $env:BASELINE -Published
+      - name: Verify off-network HTTPS receipt of reserved synthetic screenshots
+        if: matrix.baseline == '28'
+        shell: pwsh
+        run: python tools/beta29/collector/smoke_remote.py
