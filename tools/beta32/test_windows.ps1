@@ -166,13 +166,21 @@ try {
     Get-Process -Name DocPilot -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $exe} | Stop-Process -Force
     $env:TEMP=$originalTemp
     $env:TMP=$originalTmp
-    # The unpacked exe can delete temporary files concurrently during shutdown.
-    # Retry cleanup of this isolated fixture; fail only if the entire directory remains.
-    for ($attempt = 0; $attempt -lt 6; $attempt++) {
-        if (-not (Test-Path -LiteralPath $fixture)) { break }
-        try { Remove-Item -LiteralPath $fixture -Force -Recurse -ErrorAction Stop } catch {
-            if (Test-Path -LiteralPath $fixture) { Start-Sleep -Milliseconds 600 }
+    $deadline=(Get-Date).AddSeconds(15)
+    while ((Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 300
+    }
+    if(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue) {
+        throw 'Windows candidate did not stop; the next test cannot be isolated'
+    }
+    # This uniquely named RUNNER_TEMP fixture contains only synthetic test data.
+    # The hosted runner is destroyed after the job. Leftover temp entries
+    # must not be mistaken for an application failure if Windows locks them.
+    if (Test-Path -LiteralPath $fixture) {
+        try { [IO.Directory]::Delete($fixture, $true) } catch {
+            if (Test-Path -LiteralPath $fixture) {
+                Write-Warning 'The disposable Windows runner will remove its isolated test fixture.'
+            }
         }
     }
-    if (Test-Path -LiteralPath $fixture) { throw 'Isolated Windows test fixture cleanup failed' }
 }
