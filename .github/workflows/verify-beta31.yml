@@ -1,0 +1,52 @@
+name: Verify DocPilot beta 31 candidate on Windows
+on:
+  push:
+    branches: ['codex/qa-docpilot-beta31-network']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      DOCPILOT_BETA30_SHA256: e25891a3cb1fb6e6090e79073ae8a1e769ed4f5fd4cfed996b24899048f9adfe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run diagnostic and privacy tests
+        shell: pwsh
+        run: |
+          python -m pip install fastapi==0.143.0 httpx==0.28.1 Pillow
+          if ($LASTEXITCODE) { throw 'Test dependencies failed' }
+          $env:PYTHONPATH=Join-Path $PWD 'tools/beta28'
+          python -m unittest discover -s tools/beta31 -p test_beta30.py -v
+          if ($LASTEXITCODE) { throw 'Diagnostic tests failed' }
+      - name: Build from the unmodified official beta 30
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release-package/beta31 | Out-Null
+          gh release download v0.1.0-beta.30 --pattern DocPilot-Windows-portable.zip --output release-package/base30.zip
+          if ($LASTEXITCODE) { throw 'Official beta 30 download failed' }
+          python tools/beta31/build_release.py release-package/base30.zip release-package/beta31
+          if ($LASTEXITCODE) { throw 'Build failed' }
+      - name: Verify clean installation and launch
+        shell: pwsh
+        run: '& tools/beta31/test_windows.ps1 -BaseZip release-package/base30.zip -Output release-package/beta31 -Clean'
+      - name: Verify differential update, restart, data and support
+        shell: pwsh
+        run: '& tools/beta31/test_windows.ps1 -BaseZip release-package/base30.zip -Output release-package/beta31 -From 30'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docpilot-beta31-tested
+          path: |
+            release-package/beta31/DocPilot-Windows-portable.zip
+            release-package/beta31/DocPilot-Windows-portable.zip.sha256
+            release-package/beta31/DocPilot-from-v0.1.0-beta.30.zip
+            release-package/beta31/DocPilot-Update.ps1
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
