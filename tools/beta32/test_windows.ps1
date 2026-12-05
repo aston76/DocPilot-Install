@@ -166,5 +166,13 @@ try {
     Get-Process -Name DocPilot -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $exe} | Stop-Process -Force
     $env:TEMP=$originalTemp
     $env:TMP=$originalTmp
-    if(Test-Path $fixture){Remove-Item -LiteralPath $fixture -Force -Recurse -ErrorAction SilentlyContinue}
+    # The unpacked exe can delete temporary files concurrently during shutdown.
+    # Retry cleanup of this isolated fixture; fail only if the entire directory remains.
+    for ($attempt = 0; $attempt -lt 6; $attempt++) {
+        if (-not (Test-Path -LiteralPath $fixture)) { break }
+        try { Remove-Item -LiteralPath $fixture -Force -Recurse -ErrorAction Stop } catch {
+            if (Test-Path -LiteralPath $fixture) { Start-Sleep -Milliseconds 600 }
+        }
+    }
+    if (Test-Path -LiteralPath $fixture) { throw 'Isolated Windows test fixture cleanup failed' }
 }
