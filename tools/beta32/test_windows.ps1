@@ -1,9 +1,10 @@
 param(
     [Parameter(Mandatory)][string]$BaseZip,
     [Parameter(Mandatory)][string]$Output,
-    [ValidateSet('31')][string]$From='31',
+    [ValidateSet('30','31')][string]$From='31',
     [switch]$Published,
-    [switch]$Clean
+    [switch]$Clean,
+    [switch]$Repair
 )
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or -not $env:RUNNER_TEMP -or [Environment]::OSVersion.Platform -ne 'Win32NT') { throw 'An isolated Windows runner is required' }
@@ -27,7 +28,7 @@ $api='http://127.0.0.1:8765/api/v1'
 $winps=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
 $archiveName='DocPilot-Windows-portable.zip'
 $full=Join-Path $build $archiveName
-$deltaName='DocPilot-from-v0.1.0-beta.31.zip'
+$deltaName='DocPilot-from-'+$baseline+'.zip'
 $seen=[pscustomobject]@{Delta=$false;Full=$false}
 
 function Wait-Version([string]$expected,[int]$seconds) {
@@ -56,11 +57,11 @@ function Invoke-CandidateDelta {
     $env:DOCPILOT_TEST_PATCH=Join-Path $build $deltaName
     $env:DOCPILOT_TEST_USED=Join-Path $fixture 'delta-used'
     $needle="Invoke-RestMethod 'https://api.github.com/repos/aston76/DocPilot-Install/releases?per_page=20' -TimeoutSec 20"
-    if(-not $updater.Contains($needle)){throw 'Unknown metadata transport in official beta.31 updater'}
+    if(-not $updater.Contains($needle)){throw 'Unknown metadata transport in installed updater'}
     $updater=$updater.Replace($needle,'@(($env:DOCPILOT_TEST_RELEASE | ConvertFrom-Json))')
     $transport=@'
 function Download-Archive([string]$url,[string]$destination) {
-    if (-not $url.EndsWith('/DocPilot-from-v0.1.0-beta.31.zip')) { throw 'Unexpected full fallback in healthy beta.31 fixture' }
+    if (-not $url.EndsWith('/'+[IO.Path]::GetFileName($env:DOCPILOT_TEST_PATCH))) { throw 'Unexpected full fallback in healthy fixture' }
     [IO.File]::Copy($env:DOCPILOT_TEST_PATCH,$destination)
     [IO.File]::WriteAllText($env:DOCPILOT_TEST_USED,'delta')
 }
@@ -94,8 +95,13 @@ try {
         # No mocks. A real launch discovers the public version, downloads it and restarts itself.
         Start-Process $exe -WorkingDirectory $program -WindowStyle Hidden
         Wait-Version $version 850
-        if($From -eq '31' -and (-not $seen.Delta -or $seen.Full)){throw 'Expected an actual incremental download and no full fallback'}
-        if($From -ne '31' -and (-not $seen.Full -or $seen.Delta)){throw 'Expected the legacy full download'}
+        if(-not $seen.Delta -or $seen.Full){throw 'Expected an actual incremental download and no full fallback'}
+    } elseif($Repair) {
+        # A broken existing program must be repairable even when its API can't start.
+        Remove-Item -LiteralPath $exe
+        & $winps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $build 'DocPilot-Update.ps1') -Mode Install -PortableArchive $full -Restart
+        if($LASTEXITCODE -ne 0){throw 'Full in-place repair failed'}
+        Wait-Version $version 180
     } elseif($From -eq '31'){
         Start-Process $exe -WorkingDirectory $program -WindowStyle Hidden
         Wait-Version $baseline 100
@@ -106,9 +112,8 @@ try {
         $entities = Invoke-RestMethod "$api/legal-entities"
         if(-not ($entities | Where-Object { $_.id -eq $entity.id -and $_.name -eq 'Beta 31 upgrade test entity' })){throw 'Candidate update lost the fixture entity'}
     } else {
-        # The older release has no delta mechanism. Exercise its own verified full installer.
-        & $winps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $program 'DocPilot-Update.ps1') -Mode Install -PortableArchive $full -Restart
-        if($LASTEXITCODE -ne 0){throw 'Legacy candidate full update failed'}
+        # The installed updater must work directly while the old app is closed.
+        Invoke-CandidateDelta
         Wait-Version $version 180
     }
     if((Get-Content (Join-Path $data 'support-test.txt') -Raw).Trim() -ne 'preserve' -or (Get-Content (Join-Path $program 'local-profile-test.txt') -Raw).Trim() -ne 'preserve'){throw 'Local sentinels changed'}
@@ -153,7 +158,7 @@ try {
         $receipt=Invoke-RestMethod "$api/support/screens" -Method Post -ContentType 'application/json' -Body $screens
         if($receipt.event_id -ne $uid -or $receipt.stored -ne $true){throw 'Compiled Windows app did not persist the masked snapshot'}
     } finally {$stream.Dispose();$graphics.Dispose();$bitmap.Dispose()}
-    Write-Output "PASS. From $baseline to $version. Public=$Published. Clean=$Clean. Observed incremental=$($seen.Delta), full=$($seen.Full). Guided help, frontend and data integrity verified."
+    Write-Output "PASS. From $baseline to $version. Public=$Published. Clean=$Clean. Repair=$Repair. Observed incremental=$($seen.Delta), full=$($seen.Full). Guided help, frontend and data integrity verified."
 } catch {
     foreach($name in @('update-state.json','updater.log','installer-error.log','startup.log','runtime.log')){
         $path=Join-Path $data $name

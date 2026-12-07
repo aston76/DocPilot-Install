@@ -1,0 +1,133 @@
+name: Verify and publish the DocPilot beta 30 recovery update
+on:
+  push:
+    branches: ['codex/docpilot-reprise-beta30']
+    paths: ['.github/workflows/verify-beta30-recovery.yml', 'tools/beta32/test_windows.ps1']
+permissions:
+  contents: read
+concurrency:
+  group: docpilot-beta30-recovery
+  cancel-in-progress: false
+env:
+  GH_REPO: aston76/DocPilot-Install
+  BASE_SHA: e25891a3cb1fb6e6090e79073ae8a1e769ed4f5fd4cfed996b24899048f9adfe
+  TARGET_SHA: 7abb13d31d111e5ab58bc3541c7e7bf72bb5426a6333384465d81a3d5d06e440
+  TARGET_TAG: v0.1.0-beta.32
+  TARGET_COMMIT: 5c461dc51f3cb772806dab5102f050221ba1ebe9
+  DELTA: DocPilot-from-v0.1.0-beta.30.zip
+
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download the official Windows installers and verify their hashes
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dir = New-Item -ItemType Directory -Path release-package
+          $target = New-Item -ItemType Directory -Path (Join-Path $dir 'target')
+          gh release download v0.1.0-beta.30 --pattern DocPilot-Windows-portable.zip --output (Join-Path $dir 'base30.zip')
+          if ($LASTEXITCODE) { throw 'Official beta 30 not available' }
+          gh release download $env:TARGET_TAG --pattern 'DocPilot-Windows-portable.zip*' --pattern DocPilot-Update.ps1 --dir $target
+          if ($LASTEXITCODE) { throw 'Official beta 32 not available' }
+          if ((Get-FileHash (Join-Path $dir 'base30.zip')).Hash.ToLowerInvariant() -cne $env:BASE_SHA -or
+              (Get-FileHash (Join-Path $target 'DocPilot-Windows-portable.zip')).Hash.ToLowerInvariant() -cne $env:TARGET_SHA) { throw 'Official SHA-256 mismatch' }
+          $asset = 'index-CEFd-v_U.support-beta32.js'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $target 'DocPilot-Windows-portable.zip'))
+          try { [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry('web/assets/'+$asset), (Join-Path $target $asset)) }
+          finally { $zip.Dispose() }
+      - name: Build the direct incremental update
+        shell: pwsh
+        run: |
+          python tools/beta28/fast_update.py release-package/base30.zip release-package/target/DocPilot-Windows-portable.zip release-package/target
+          if ($LASTEXITCODE) { throw 'Delta generation failed' }
+          $item = Get-Item ('release-package/target/'+$env:DELTA)
+          if ($item.Length -gt 20000000) { throw 'Unexpectedly large delta' }
+          Get-FileHash $item
+      - name: Run the installed beta 30 updater against the candidate
+        shell: pwsh
+        run: '& tools/beta32/test_windows.ps1 -BaseZip release-package/base30.zip -Output release-package/target -From 30'
+      - name: Run the official full repair with the old executable missing
+        shell: pwsh
+        run: '& tools/beta32/test_windows.ps1 -BaseZip release-package/base30.zip -Output release-package/target -From 30 -Repair'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beta30-to-beta32-verified
+          path: release-package/target/DocPilot-from-v0.1.0-beta.30.zip
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  publish:
+    needs: verify
+    runs-on: windows-2022
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: beta30-to-beta32-verified
+      - name: Add the verified delta to the official release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $channel = Invoke-RestMethod 'https://seo-web.ch/docpilot-support/version.php' -TimeoutSec 15
+          if ($channel.version -cne $env:TARGET_TAG -or $channel.stale) { throw 'Live release changed or is stale' }
+          $tagCommit = gh api "repos/$env:GH_REPO/git/ref/tags/$env:TARGET_TAG" --jq '.object.sha'
+          if ($LASTEXITCODE -or $tagCommit -cne $env:TARGET_COMMIT) { throw 'Live tag changed' }
+          $release = gh release view $env:TARGET_TAG --json isDraft,assets | ConvertFrom-Json
+          if ($LASTEXITCODE -or $release.isDraft) { throw 'Release lookup failed' }
+          $full = @($release.assets | Where-Object name -eq 'DocPilot-Windows-portable.zip')
+          if ($full.Count -ne 1 -or $full[0].digest -cne ('sha256:'+$env:TARGET_SHA)) { throw 'Live full package changed' }
+          $expected = 'sha256:'+(Get-FileHash $env:DELTA).Hash.ToLowerInvariant()
+          $existing = @($release.assets | Where-Object name -eq $env:DELTA)
+          if ($existing.Count -eq 0) {
+            gh release upload $env:TARGET_TAG $env:DELTA
+            if ($LASTEXITCODE) { throw 'Delta upload failed' }
+          } elseif ($existing.Count -ne 1 -or $existing[0].digest -cne $expected) { throw 'An existing delta differs' }
+          $result = gh release view $env:TARGET_TAG --json assets | ConvertFrom-Json
+          $published = @($result.assets | Where-Object name -eq $env:DELTA)
+          if ($LASTEXITCODE -or $published.Count -ne 1 -or $published[0].digest -cne $expected -or $published[0].state -ne 'uploaded') {
+            throw 'Published delta verification failed'
+          }
+
+  verify-public:
+    needs: publish
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the official installers and the tested frontend
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dir = New-Item -ItemType Directory -Path release-package
+          $target = New-Item -ItemType Directory -Path (Join-Path $dir 'target')
+          gh release download v0.1.0-beta.30 --pattern DocPilot-Windows-portable.zip --output (Join-Path $dir 'base30.zip')
+          if ($LASTEXITCODE) { throw 'Official beta 30 not available' }
+          gh release download $env:TARGET_TAG --pattern DocPilot-Windows-portable.zip --pattern $env:DELTA --dir $target
+          if ($LASTEXITCODE) { throw 'Official beta 32 assets not available' }
+          if ((Get-FileHash (Join-Path $dir 'base30.zip')).Hash.ToLowerInvariant() -cne $env:BASE_SHA -or
+              (Get-FileHash (Join-Path $target 'DocPilot-Windows-portable.zip')).Hash.ToLowerInvariant() -cne $env:TARGET_SHA) { throw 'Official SHA-256 mismatch' }
+          $asset = 'index-CEFd-v_U.support-beta32.js'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $target $env:DELTA))
+          try { [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry('web/assets/'+$asset), (Join-Path $target $asset)) }
+          finally { $zip.Dispose() }
+      - name: Start the untouched beta 30 and verify actual public incremental update and restart
+        shell: pwsh
+        run: '& tools/beta32/test_windows.ps1 -BaseZip release-package/base30.zip -Output release-package/target -From 30 -Published'
