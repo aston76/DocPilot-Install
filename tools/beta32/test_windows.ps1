@@ -69,7 +69,9 @@ function Download-Archive([string]$url,[string]$destination) {
     $updater=$updater.Replace('function Version-Key(', $transport+[Environment]::NewLine+'function Version-Key(')
     $fixtureScript=Join-Path $fixture 'update.ps1'
     [IO.File]::WriteAllText($fixtureScript,$updater,(New-Object Text.UTF8Encoding($true)))
-    & $winps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $fixtureScript -Mode Update -Restart
+    # The official recovery mode can apply the verified delta even if the old local API is closed.
+    $mode=if($From -eq '30'){'Install'}else{'Update'}
+    & $winps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $fixtureScript -Mode $mode -Restart
     if($LASTEXITCODE -ne 0 -or -not (Test-Path $env:DOCPILOT_TEST_USED)){throw 'Candidate delta update failed'}
 }
 if(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue){throw 'Unexpected listener'}
