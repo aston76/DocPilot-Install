@@ -20,6 +20,7 @@ class Tests(unittest.TestCase):
             lambda p:[p[0],p[1].replace('1 234.50','1 234.60',1)],
             lambda p:[p[0],p[1].replace('FOURNISSEUR TEST SA','AUTRE SA',1)],
             lambda p:[p[0].replace("1'234.50","2'345.60"),p[1]],
+            lambda p:["1'234.50\nArticle\n"+p[0].replace("1'234.50","2'345.60"),p[1]],
         ):self.assertIsNone(payment_fields(edit(fixture())))
     def test_invalid_grant_is_actionable_without_leaking_response(self):
         ns={'AUTH':'https://auth.example','status':lambda:{'connected':True},'ConnectionError':RuntimeError,'access_token':lambda:'fixture'}

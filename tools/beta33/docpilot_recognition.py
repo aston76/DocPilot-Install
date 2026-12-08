@@ -42,8 +42,12 @@ def payment_fields(pages):
     total,currency=values[0]
     # Independently corroborate payment amount on the invoice body, before its QR slip.
     body=pages[0].split('Compte / Payable')[0]
-    body_numbers={re.sub(r'[ \u00a0\u202f\x27’]','',m).replace(',','.') for m in re.findall(r'\d[\d \u00a0\u202f\x27’]*[.,]\d{2}\b',body)}
-    if total not in body_numbers or not re.search(r'Montant\s+[àa]\s+payer',body,re.I):return None
+    amount_pattern=r'([0-9][0-9 \u00a0\u202f\x27’]*[.,][0-9]{2})'
+    label=r'Montant[ \t]+[àa][ \t]+payer'
+    adjacent=re.findall(r'^[ \t]*'+amount_pattern+r'[ \t]*\n[ \t]*'+label+r'[ \t]*$',body,re.M|re.I)
+    adjacent+=re.findall(r'^[ \t]*'+label+r'[ \t]*\n[ \t]*'+amount_pattern+r'[ \t]*$',body,re.M|re.I)
+    body_totals={re.sub(r'[ \u00a0\u202f\x27’]','',m).replace(',','.') for m in adjacent}
+    if body_totals!={total}:return None
     return dict(supplier=valid[0][0],creditor=valid[0][1],invoice_number=number,
                 invoice_date=issued.isoformat(),total_due=total,currency=currency,
                 invoice_count=1,document_type='invoice',uncertain_fields=[])
