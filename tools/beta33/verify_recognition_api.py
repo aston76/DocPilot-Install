@@ -1,5 +1,5 @@
 """Synthetic invoice only, on a disposable Windows CI profile."""
-import json,os,urllib.request,uuid
+import json,os,urllib.request,uuid,sqlite3
 from pathlib import Path
 import pymupdf
 
@@ -28,4 +28,13 @@ assert result['invoice_date']=='2026-12-07',result
 assert result['amount_minor']==123450 and result['currency']=='CHF',result
 assert result['status']=='TO_VALIDATE' and not result['stored_at'],result
 assert result['confidence']['legal_entity']['method']=='verified_payment_document',result
+database=Path(os.environ['LOCALAPPDATA'])/'DocPilot/docpilot.db'
+with sqlite3.connect(database) as connection:
+    count=connection.execute('select count(*) from documents').fetchone()[0]
+    confidence=dict(result['confidence']);confidence['ai']={'score':0,'method':'chatgpt_error','detail':'Synthetic expired authorization'}
+    connection.execute('update documents set invoice_date=NULL, amount_minor=NULL, currency=NULL, confidence=? where id=?',(json.dumps(confidence),result['id']))
+with urllib.request.urlopen(urllib.request.Request(base+'/documents/upload',data=multipart,headers={'Content-Type':'multipart/form-data; boundary='+boundary}),timeout=120) as response:retried=json.load(response)
+assert retried['id']==result['id'] and retried['amount_minor']==123450 and retried['invoice_date']=='2026-12-07',retried
+with sqlite3.connect(database) as connection:assert connection.execute('select count(*) from documents').fetchone()[0]==count
 print('PASS: compiled Windows import uses corroborated native PDF fields, without filing')
+print('PASS: explicitly reimporting a failed pending invoice refreshes it without another document entry')

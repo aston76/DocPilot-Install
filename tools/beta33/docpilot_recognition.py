@@ -128,3 +128,18 @@ def install(app):
             result.confidence[field]=h.FieldConfidence(.98,'verified_payment_document','Texte natif : facture, date /S1 et section de paiement recoupés ; aucune déduction depuis le nom du fichier.')
         return result
     h.classify=d.classify=classify
+    old_duplicate=d._duplicate_document
+    @wraps(old_duplicate)
+    def duplicate(session,existing,filename,source_sha=None):
+        confidence=existing.confidence or {}
+        stale=(getattr(existing.status,'value',existing.status) in ('TO_VALIDATE','ERROR')
+               and not existing.stored_at and not existing.final_path
+               and confidence.get('ai',{}).get('method')=='chatgpt_error'
+               and not any(str(v.get('method','')).startswith(('manual','user')) for v in confidence.values() if isinstance(v,dict))
+               and any(getattr(existing,field,None) is None for field in ('invoice_date','amount_minor','currency')))
+        if stale:
+            # User explicitly resubmitted this identical source. Refresh its failed
+            # pending reading; normal reanalysis still verifies archive duplicates.
+            return d.reanalyze_document(doc_id=existing.id,session=session)
+        return old_duplicate(session,existing,filename,source_sha)
+    d._duplicate_document=duplicate
