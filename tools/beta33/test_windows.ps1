@@ -94,9 +94,9 @@ try {
         # No mocks. A real launch discovers the public version, downloads it and restarts itself.
         Start-Process $exe -WorkingDirectory $program -WindowStyle Hidden
         Wait-Version $version 850
-        if($From -eq '31' -and (-not $seen.Delta -or $seen.Full)){throw 'Expected an actual incremental download and no full fallback'}
-        if($From -ne '31' -and (-not $seen.Full -or $seen.Delta)){throw 'Expected the legacy full download'}
-    } elseif($From -eq '31'){
+        if($From -eq '32' -and (-not $seen.Delta -or $seen.Full)){throw 'Expected an actual incremental download and no full fallback'}
+        if($From -ne '32' -and (-not $seen.Full -or $seen.Delta)){throw 'Expected the legacy full download'}
+    } elseif($From -eq '32'){
         Start-Process $exe -WorkingDirectory $program -WindowStyle Hidden
         Wait-Version $baseline 100
         $entity = Invoke-RestMethod "$api/legal-entities" -Method Post -ContentType 'application/json' -Body '{"name":"Beta 31 upgrade test entity","identifiers":[]}'

@@ -40,7 +40,7 @@ def patch_modules(pyz):
         elif name in ("app.main", "docpilot_chatgpt"):
             extra = '\nimport docpilot_recognition\ndocpilot_recognition.install(app)\n' if name == 'app.main' else '\nfrom docpilot_recognition import patch_auth\npatch_auth(globals())\n'
             source = 'import marshal as _recognition_marshal\nexec(_recognition_marshal.loads('+repr(zlib.decompress(blob))+'),globals())\n'+extra
-            code = compile(source, "docpilot_support.py", "exec")
+            code = compile(source, name.replace('.', '/')+'.py', "exec")
             blob = zlib.compress(marshal.dumps(code), 6)
             changed.add(name)
         updated.append((name, (kind, len(output), len(blob))))
