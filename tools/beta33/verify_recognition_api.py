@@ -1,5 +1,5 @@
 """Synthetic invoice only, on a disposable Windows CI profile."""
-import json,os,urllib.request,uuid,sqlite3
+import json,os,urllib.request,urllib.error,uuid,sqlite3
 from pathlib import Path
 import pymupdf
 
@@ -8,12 +8,15 @@ assert Path(os.environ['LOCALAPPDATA']).resolve().is_relative_to(Path(os.environ
 base='http://127.0.0.1:8765/api/v1'
 def request(path,body=None,method=None):
     data=json.dumps(body).encode() if body is not None else None
-    with urllib.request.urlopen(urllib.request.Request(base+path,data=data,method=method,headers={'Content-Type':'application/json'}),timeout=120) as response:return json.load(response)
+    try:
+        with urllib.request.urlopen(urllib.request.Request(base+path,data=data,method=method,headers={'Content-Type':'application/json'}),timeout=120) as response:return json.load(response)
+    except urllib.error.HTTPError as error:
+        print(path,error.code,error.read().decode('utf-8','replace'));raise
 request('/settings',{'auto_classify_enabled':False},'PUT')
 archive=Path(os.environ['LOCALAPPDATA'])/'ViniWine Sàrl/Fournisseurs-Créanciers'
 for name in ('Factures/FOURNISSEUR TEST SA/2026','Contrats'):(archive/name).mkdir(parents=True,exist_ok=True)
 request('/workspace/select',{'root':str(archive)})
-request('/legal-entities',{'name':'FOURNISSEUR TEST SA','identifiers':[]})
+if not any(x['name']=='FOURNISSEUR TEST SA' for x in request('/legal-entities')):request('/legal-entities',{'name':'FOURNISSEUR TEST SA','identifiers':[]})
 companies=request('/creditors')
 if not any(x['name']=='ViniWine Sàrl' for x in companies):request('/creditors',{'name':'ViniWine Sàrl','identifiers':[]})
 body="Facture N° 123456\nVille, le 07 12 2026\n1'234.50\nMontant à payer\n"
