@@ -9,6 +9,7 @@ permissions:
   contents: read
 concurrency:
   group: docpilot-beta33-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   windows:
     runs-on: windows-2022

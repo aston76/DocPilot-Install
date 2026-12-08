@@ -10,6 +10,9 @@ def request(path,body=None,method=None):
     data=json.dumps(body).encode() if body is not None else None
     with urllib.request.urlopen(urllib.request.Request(base+path,data=data,method=method,headers={'Content-Type':'application/json'}),timeout=120) as response:return json.load(response)
 request('/settings',{'auto_classify_enabled':False},'PUT')
+archive=Path(os.environ['LOCALAPPDATA'])/'ViniWine Sàrl/Fournisseurs-Créanciers'
+for name in ('Factures/FOURNISSEUR TEST SA/2026','Contrats'):(archive/name).mkdir(parents=True,exist_ok=True)
+request('/workspace/select',{'root':str(archive)})
 request('/legal-entities',{'name':'FOURNISSEUR TEST SA','identifiers':[]})
 companies=request('/creditors')
 if not any(x['name']=='ViniWine Sàrl' for x in companies):request('/creditors',{'name':'ViniWine Sàrl','identifiers':[]})
