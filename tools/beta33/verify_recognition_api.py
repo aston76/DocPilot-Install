@@ -1,0 +1,31 @@
+"""Synthetic invoice only, on a disposable Windows CI profile."""
+import json,os,urllib.request,uuid
+from pathlib import Path
+import pymupdf
+
+assert os.environ.get('GITHUB_ACTIONS')=='true'
+assert Path(os.environ['LOCALAPPDATA']).resolve().is_relative_to(Path(os.environ['RUNNER_TEMP']).resolve())
+base='http://127.0.0.1:8765/api/v1'
+def request(path,body=None,method=None):
+    data=json.dumps(body).encode() if body is not None else None
+    with urllib.request.urlopen(urllib.request.Request(base+path,data=data,method=method,headers={'Content-Type':'application/json'}),timeout=120) as response:return json.load(response)
+request('/settings',{'auto_classify_enabled':False},'PUT')
+request('/legal-entities',{'name':'FOURNISSEUR TEST SA','identifiers':[]})
+companies=request('/creditors')
+if not any(x['name']=='ViniWine Sàrl' for x in companies):request('/creditors',{'name':'ViniWine Sàrl','identifiers':[]})
+body="Facture N° 123456\nVille, le 07 12 2026\n1'234.50\nMontant à payer\n"
+slip="Compte / Payable à\nCH26 3000 5228 5220 5704 W\nFOURNISSEUR TEST SA\nAdresse\nPayable par\nViniWine SARL\nMontant\n1 234.50\nMonnaie\nCHF\n"
+with pymupdf.open() as pdf:
+    pdf.new_page().insert_text((40,40),body,fontsize=11)
+    pdf.new_page().insert_text((40,40),slip+'//S1/10/123456/11/261207/20/test\n'+slip,fontsize=11)
+    data=pdf.tobytes()
+boundary='DocPilotTest'+uuid.uuid4().hex
+multipart=('--'+boundary+'\r\nContent-Disposition: form-data; name="file"; filename="synthetic.pdf"\r\nContent-Type: application/pdf\r\n\r\n').encode()+data+('\r\n--'+boundary+'--\r\n').encode()
+with urllib.request.urlopen(urllib.request.Request(base+'/documents/upload',data=multipart,headers={'Content-Type':'multipart/form-data; boundary='+boundary}),timeout=120) as response:result=json.load(response)
+assert result['legal_entity_name']=='FOURNISSEUR TEST SA',result
+assert result['creditor_name']=='ViniWine Sàrl',result
+assert result['invoice_date']=='2026-12-07',result
+assert result['amount_minor']==123450 and result['currency']=='CHF',result
+assert result['status']=='TO_VALIDATE' and not result['stored_at'],result
+assert result['confidence']['legal_entity']['method']=='verified_payment_document',result
+print('PASS: compiled Windows import uses corroborated native PDF fields, without filing')
