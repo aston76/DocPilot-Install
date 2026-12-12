@@ -41,6 +41,9 @@ jobs:
           if ($LASTEXITCODE) { throw 'Invalid web bundle' }
           node tools/beta35/check_filing_ui.cjs package35/verify.mjs
           if ($LASTEXITCODE) { throw 'Filing feedback regression' }
+          python tools/beta35/test_local.py
+          if ($LASTEXITCODE) { throw 'Local state regression' }
+          ./tools/beta35/smoke.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: docpilot-beta35-release
