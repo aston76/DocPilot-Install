@@ -1,0 +1,15 @@
+const fs=require("node:fs"),vm=require("node:vm"),assert=require("node:assert/strict");
+const src=fs.readFileSync(process.argv[2],"utf8");
+const ctx=vm.createContext({});
+vm.runInContext(src.slice(src.indexOf("function dpText("),src.indexOf("function DpDirectorySearch(")),ctx);
+const doc={id:57,original_filename:"Reçu.pdf",legal_entity_name:"Café du Pont",creditor_name:"Compagnie Exemple",invoice_number:"TX-347",amount_minor:3025};
+for(const term of ["cafe","TX-347","30,25","30.25","RECU","café 30","#57"])assert(ctx.dpMatches(doc,term,"Compagnie Exemple"));
+assert(!ctx.dpMatches(doc,"","Café du Pont"));
+assert(!ctx.dpMatches(doc,"","Compagnie"));
+assert.equal(ctx.dpDirectoryFilter([{name:"Étoile"},{name:"Autre"}],"etoile").length,1);
+assert(src.includes('nav("settings", "Fournisseurs", "settings", "entities")'));
+assert(src.includes('nav("settings", "Sociétés", "settings", "creditors")'));
+assert(src.includes("!company || d.creditor_name === company"));
+const table=src.slice(src.indexOf('className: "wine-table"'),src.indexOf('className: "wine-dashboard-side"'));
+assert(table.includes("d.legal_entity_name")&&table.indexOf("d.legal_entity_name")<table.indexOf("d.creditor_name"));
+console.log("Directory, company, search and table mapping passed.");

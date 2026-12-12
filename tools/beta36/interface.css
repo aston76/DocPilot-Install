@@ -1,0 +1,47 @@
+.dp-local,.dp-ai-notice,.dp-directory{min-width:0;overflow-wrap:anywhere}
+.dp-local,.dp-ai-notice{padding:10px 16px;border-radius:12px;border:1px solid var(--wine-border,#d9d6d1);margin:0 0 12px;line-height:1.4;font-size:14px}
+.dp-local{border-inline-start:4px solid #418165}
+.dp-local.dp-attention,.dp-ai-notice{border-inline-start:4px solid #bd7b2d}
+.dp-ai-notice,.dp-status-line,.dp-directory,.dp-buttons{display:flex;align-items:center;gap:8px 14px;justify-content:space-between;flex-wrap:wrap}
+.dp-status-text,.dp-queue,.dp-controls{display:grid;min-width:0;gap:4px}
+.dp-queue,.dp-controls{border-top:1px solid var(--wine-border,#dad6d1);margin-top:10px;padding-top:10px;gap:10px}
+.dp-controls .dp-buttons{justify-content:flex-start}
+.dp-local .pilot-secondary,.dp-ai-notice .pilot-secondary{min-height:34px;padding:7px 12px;white-space:normal;max-width:100%;height:auto}
+.dp-status-text span{font-size:13px}
+.dp-status-text span:empty{display:none}
+.dp-directory{margin:14px 0}
+.dp-directory input{flex:1;min-width:160px;min-height:40px;padding:9px 13px;border-radius:10px;border:1px solid var(--wine-border,#dbd5cf);color:inherit;background:transparent}
+.pilot-settings .dp-directory~.table-wrap{max-height:55vh;overflow:auto}
+.pilot-settings .dp-directory~.table-wrap table{min-width:540px}
+.pilot-settings .dp-directory~.table-wrap thead th{position:sticky;top:0;background:var(--wine-panel,#f6f5f3);color:#4a3e43;z-index:1}
+.wine-dashboard .wine-hero{margin-bottom:12px}
+.wine-dashboard .wine-status{white-space:normal}
+@media(max-width:720px){
+ .dp-local,.dp-ai-notice{padding:10px 12px;font-size:13px}
+ .dp-directory input{flex-basis:100%}
+ .dp-status-line,.dp-ai-notice{gap:6px}
+ .dp-local .pilot-secondary,.dp-ai-notice .pilot-secondary{font-size:13px;min-height:38px}
+ .wine-dashboard .wine-hero{display:none}
+ .dp-local .dp-status-text{width:100%}
+ .wine-dashboard .wine-actions{margin-top:10px}
+}
+
+.wine-dashboard .wine-hero{min-height:145px;padding-block:14px}
+.wine-dashboard .wine-hero blockquote{display:none}
+.wine-dashboard .wine-hero h1{margin-block:5px;font-size:clamp(33px,3vw,44px)}
+.wine-dashboard .wine-hero p{margin-block:4px}
+@media(max-width:720px){
+ .wine-dashboard{display:flex;flex-flow:column}
+ .wine-dashboard .wine-stats,.wine-dashboard .wine-dashboard-grid{order:1}
+ .wine-dashboard .wine-actions{gap:8px;margin:0 0 14px}
+ .wine-dashboard .wine-action{min-height:64px;padding-block:10px}
+ .pilot-settings .dp-directory~.table-wrap .doc-table{display:block;min-width:0;width:100%}
+ .pilot-settings .dp-directory~.table-wrap .doc-table thead{display:none}
+ .pilot-settings .dp-directory~.table-wrap .doc-table tbody{display:block;width:100%}
+ .pilot-settings .dp-directory~.table-wrap .doc-table tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:6px;border-bottom:1px solid var(--wine-border,#dedede)}
+ .pilot-settings .dp-directory~.table-wrap .doc-table td{display:block;width:auto;padding:6px;border:0;overflow-wrap:anywhere;white-space:normal}
+ .pilot-settings .dp-directory~.table-wrap .doc-table td:first-child{font-weight:650;grid-column:1/-1}
+ .pilot-settings .dp-directory~.table-wrap .doc-table td:nth-child(2){grid-column:1/-1;font-size:12px}
+ .pilot-settings .dp-directory~.table-wrap .doc-table td:nth-child(3)::before{content:"Actif · "}
+ .pilot-settings .dp-directory~.table-wrap .doc-table td:last-child button{min-height:34px}
+}
