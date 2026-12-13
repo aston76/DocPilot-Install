@@ -85,6 +85,10 @@ function Test-Naming {
     [IO.Compression.ZipFile]::ExtractToDirectory($full,$program)
     $office = Join-Path $program 'tools/LibreOffice/program'
     if (!(Test-Path (Join-Path $office 'soffice.exe'))) { throw 'The packaged XLSX converter is missing' }
+    # LibreOffice ships its own python.exe. The fixture generator needs the runner's modules.
+    $fixturePython = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
+    & $fixturePython -X utf8 -B -c "import openpyxl, pymupdf"
+    if ($LASTEXITCODE) { throw 'Synthetic document libraries unavailable on the runner' }
     $env:PATH = "$office;$env:PATH"
     $server = Start-Process -FilePath $exe -WorkingDirectory $program -PassThru -WindowStyle Hidden
     Wait-Version $version 120
@@ -229,7 +233,7 @@ confirmed = api(url)
 assert not confirmed.get("final_path") and not confirmed["confidence"].get("naming_review", {}).get("detail")
 print("PASS: a conflicting invoice cannot be filed as a tariff silently. Explicit confirmation does not file it.")
 '@
-    $test | python -X utf8 -B - $work
+    $test | & $fixturePython -X utf8 -B - $work
     if ($LASTEXITCODE) { throw 'Native Windows document naming or source preservation failed' }
 }
 
