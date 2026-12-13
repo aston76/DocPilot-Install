@@ -49,9 +49,18 @@ try {
         } catch {}
         if (!$server.WaitForExit(10000)) {Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue}
     }
+    # This disposable hosted Windows runner opens Edge under the test profile.
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+        Get-Process msedge,msedgewebview2 -ErrorAction SilentlyContinue |
+            Stop-Process -Force -ErrorAction SilentlyContinue
+    }
     for ($attempt=0; $attempt -lt 10 -and (Test-Path $root); $attempt++) {
         Start-Sleep -Seconds 2
         Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
     }
-    if (Test-Path $root) {throw 'Temporary application profile still exists'}
+    if (Test-Path $root) {
+        Get-ChildItem -LiteralPath $root -Recurse -File -Force | Select-Object -First 5 -ExpandProperty Name
+        throw 'Temporary application profile still exists'
+    }
+    Write-Host 'PASS: temporary profile removed.'
 }
