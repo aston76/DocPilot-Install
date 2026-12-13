@@ -86,4 +86,16 @@ if __name__ == "__main__":
     windows.NEW_ASSET = "index-CEFd-v_U.support-beta37.js"
     windows.patch_filing_ui = patch_ui
     windows.patch_modules = patch_modules
-    windows.build(Path(sys.argv[1]), Path(sys.argv[2]))
+    previous = list(map(Path, sys.argv[3:]))
+    expected = [
+        "7abb13d31d111e5ab58bc3541c7e7bf72bb5426a6333384465d81a3d5d06e440",
+        "01d0dcb4d520fa486c1bf3df1d5530803931e924106d2d8ff4f863801cccd01d",
+        "1cb9accbb2765cf63736919301402c4bf0f3951619a2b11586495a8d95383535",
+        "05e4b560fde72f6f4d4f19f04b2793fd2d8779ac1dd16f1f69d1732e9d54b755",
+    ]
+    if previous and [windows.file_sha(path) for path in previous] != expected:
+        raise ValueError("Unexpected source package for direct update")
+    output = Path(sys.argv[2])
+    windows.build(Path(sys.argv[1]), output)
+    for source in previous:
+        windows.build_delta(source, output / "DocPilot-Windows-portable.zip", output)
