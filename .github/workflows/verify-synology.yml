@@ -1,0 +1,37 @@
+name: Verify Synology archive routing
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/verify-synology-37]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: aston76/DocPilot-Install
+          ref: e6dcc1ff88080dfc01daf79b644027003ac94759
+          path: reference
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check routing and build the signed-off base
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Copy-Item tools/build_beta37.py,tools/synology_routes.py,tools/test_synology_routes.py reference/tools
+          python reference/tools/test_synology_routes.py
+          if ($LASTEXITCODE) { throw 'Route tests failed' }
+          gh release download v0.1.0-beta.36 -R aston76/DocPilot-Install -p DocPilot-Windows-portable.zip -O base.zip
+          if ($LASTEXITCODE) { throw 'Download failed' }
+          python reference/tools/build_beta37.py base.zip package
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          Copy-Item package/index-CEFd-v_U.support-beta37.js package/verify.mjs
+          node --check package/verify.mjs
+          if ($LASTEXITCODE) { throw 'Invalid UI' }
+          ./tools/verify_synology.ps1
