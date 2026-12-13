@@ -78,8 +78,19 @@ def patch_ui(src):
    open:onOpenOriginal, folder:openDetailFolder, check:recheckFilingArchive,
    inspect:()=>focusDetail(missingField||"folder"),
    filename:()=>{D(true);window.requestAnimationFrame(()=>focusDetail("filename"))},
-   result:async()=>{try{const fresh=await F.document(l.id);if(filingSucceeded(fresh)||fresh.dry_run)i(fresh);else await recheckFilingArchive();n()}
-     catch{Mt("Le résultat reste à vérifier. Rouvrez la fiche avant de réessayer.")}}
+   result:async()=>{
+    try{
+     const fresh=await F.document(l.id);
+     if(fresh.id!==l.id)throw Error("Fiche inattendue");
+     const stored=filingSucceeded(fresh)&&fresh.final_path;
+     const simulated=fresh.dry_run&&["FILED","STORED","VALIDATED","SIMULATED"].includes(fresh.status);
+     if(stored||simulated){
+      if(stored)dpRemove(l);
+      Mt(null);Ml(false);i(fresh);
+     }else await recheckFilingArchive();
+     n();
+    }catch{Mt("Le résultat reste à vérifier. Rouvrez la fiche avant de réessayer.")}
+   }
   },filingVisiblePath);
  }
  function showFilingSteps(){

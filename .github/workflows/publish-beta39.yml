@@ -1,10 +1,10 @@
 name: Verify and release DocPilot beta 39
 on:
   pull_request:
-    paths: ['tools/build_beta39.py', 'tools/filing_progress39.js', 'tools/filing_flow39.js', 'tools/filing_progress39.css', 'tools/test_version39.py', 'tools/test_filing39.cjs', 'tools/test_progress_dialog39.cjs', 'tools/verify_filing39.ps1', 'tools/beta39-notes.md', '.github/workflows/publish-beta39.yml']
+    paths: ['tools/build_beta39.py', 'tools/filing_progress39.js', 'tools/filing_flow39.js', 'tools/filing_progress39.css', 'tools/test_version39.py', 'tools/test_filing_app39.cjs', 'tools/test_filing39.cjs', 'tools/test_progress_dialog39.cjs', 'tools/verify_filing39.ps1', 'tools/beta39-notes.md', '.github/workflows/publish-beta39.yml']
   push:
     branches: [main]
-    paths: ['tools/build_beta39.py', 'tools/filing_progress39.js', 'tools/filing_flow39.js', 'tools/filing_progress39.css', 'tools/test_version39.py', 'tools/test_filing39.cjs', 'tools/test_progress_dialog39.cjs', 'tools/verify_filing39.ps1', 'tools/beta39-notes.md', '.github/workflows/publish-beta39.yml']
+    paths: ['tools/build_beta39.py', 'tools/filing_progress39.js', 'tools/filing_flow39.js', 'tools/filing_progress39.css', 'tools/test_version39.py', 'tools/test_filing_app39.cjs', 'tools/test_filing39.cjs', 'tools/test_progress_dialog39.cjs', 'tools/verify_filing39.ps1', 'tools/beta39-notes.md', '.github/workflows/publish-beta39.yml']
 permissions:
   contents: read
 concurrency:

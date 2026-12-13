@@ -16,12 +16,12 @@ function section(start, end) {
 }
 const react = section("function Kc(e){", "async function V(e,t){");
 const success = section("function filingSucceeded(", "function archiveDuplicateFound(");
-const {version, css} = JSON.parse(execFileSync(process.platform === "win32" ? "python" : "python3", ["-B","-c",`
+const {version, css, html} = JSON.parse(execFileSync(process.platform === "win32" ? "python" : "python3", ["-B","-c",`
 import sys, json, zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
     sheets=[z.read(f).decode("utf-8-sig") for f in z.namelist() if f.startswith("web/assets/") and f.endswith(".css")]
     assert sheets
-    print(json.dumps({"version":json.loads(z.read("version.json"))["version"],"css":"\\n".join(sheets)}))
+    print(json.dumps({"html":z.read("web/index.html").decode("utf-8-sig"),"version":json.loads(z.read("version.json"))["version"],"css":"\\n".join(sheets)}))
 `,packagePath],{encoding:"utf8"}));
 // For a released candidate use the entire injected block, including its style installation.
 const packaged = bundle.includes("const dpFlowStyle39=");
@@ -174,5 +174,6 @@ async function runCase(browser, width, height, reducedMotion) {
     await runCase(browser,1366,768,"no-preference");
     await runCase(browser,1280,640,"no-preference");
     await runCase(browser,320,460,"reduce");
+    if(packaged)await require("./test_filing_app39.cjs")(browser,{html,css,bundle,version});
   } finally {await browser.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});
