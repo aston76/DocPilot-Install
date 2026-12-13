@@ -1,0 +1,40 @@
+.dp-name40{
+ display:grid;min-width:0;gap:10px;margin:0 0 14px;
+ color:var(--wine-ink,#192035);font-size:15px;line-height:1.45;overflow-wrap:anywhere;
+}
+.dp-name40 .dp-name40-heading,.dp-name40 .dp-name40-choices,.dp-name40 .dp-name40-edit{
+ display:flex;align-items:center;gap:8px;flex-wrap:wrap
+}
+.dp-name40 .dp-name40-heading{justify-content:space-between}
+.dp-name40 .dp-name40-heading strong,.dp-name40 .dp-name40-type label{font-weight:650;font-size:15px}
+.dp-name40 .dp-name40-preview{font-size:17px;font-weight:650;letter-spacing:-.01em;min-width:0}
+.dp-name40 .dp-name40-preview:focus{outline:2px solid var(--wine-accent,#681d30);outline-offset:3px}
+.dp-name40 button,.dp-name40 input,.dp-name40 select{
+ min-width:0;max-width:100%;height:auto;min-height:38px;padding:8px 12px;
+ font:inherit;font-size:15px;border:1px solid var(--wine-border,#e9e3e1);border-radius:9px;
+ background:var(--wine-card,#fff);color:var(--wine-ink,#192035)
+}
+.dp-name40 input{flex:1 1 140px}
+.dp-name40 select{width:100%;margin:5px 0 8px}
+.dp-name40 button{
+ color:var(--wine-accent,#681d30);font-weight:600;font-size:14px;cursor:pointer;
+ white-space:normal;overflow-wrap:anywhere
+}
+.dp-name40 button[aria-pressed="true"],.dp-name40 button:hover:not(:disabled){
+ background:var(--wine-soft,#f6ebed);border-color:var(--wine-accent,#681d30)
+}
+.dp-name40 .dp-name40-heading button,.dp-name40 .dp-name40-note button{
+ background:#702438;color:#fff;border-color:#702438
+}
+.dp-name40 .dp-name40-heading button:hover:not(:disabled),.dp-name40 .dp-name40-note button:hover:not(:disabled){background:#57172c}
+.dp-name40 :is(button,input,select,summary):focus-visible{outline:2px solid var(--wine-accent,#681d30);outline-offset:2px}
+.dp-name40 button:disabled{opacity:.6;cursor:default}
+.dp-name40 .dp-name40-type{border-top:1px solid var(--wine-border,#e9e3e1);padding-top:12px}
+.dp-name40 .dp-name40-type label,.dp-name40 .dp-name40-type small{display:block}
+.dp-name40 .dp-name40-note{
+ background:var(--wine-soft,#f6ebed);color:var(--wine-ink,#192035);padding:12px;
+ border-left:3px solid var(--wine-accent,#681d30);border-radius:8px;margin:0 0 8px
+}
+.dp-name40 .dp-name40-note p{margin:0 0 8px}
+.dp-name40 details summary{cursor:pointer;color:var(--wine-accent,#681d30);font-weight:600}
+.dp-name40 details button{display:block;margin:6px 0;text-align:left}
