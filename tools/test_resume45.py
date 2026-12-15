@@ -24,7 +24,10 @@ $destination = Join-Path $data 'archive.zip'
 function Update-Progress {}
 function Write-UpdateLog { Write-Host ($args -join ' ') }
 function File-Sha256([string]$path) {
-    return (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant()
+    $algorithm=[Security.Cryptography.SHA256]::Create()
+    $stream=[IO.File]::OpenRead($path)
+    try {return [BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-','').ToLowerInvariant()}
+    finally {$stream.Dispose();$algorithm.Dispose()}
 }
 """
 RUN = r"""
@@ -63,6 +66,10 @@ class Fixture(BaseHTTPRequestHandler):
         server = cast(FixtureServer, self.server)
         server.requests.append(raw)
         mode = server.mode
+        if mode == "busy":
+            server.mode = "ok"
+            self.send_error(503)
+            return
         if mode == "retry":
             server.mode = "ok"
             mode = "cut"
@@ -120,7 +127,9 @@ def scenario(server, script, case):
                 assert not destination.exists(), trace
             return server.requests
 
-        if case == "retry":
+        if case == "busy":
+            assert invoke("busy", True, 4) == [None, None]
+        elif case == "retry":
             requests = invoke("retry", True, 4)
             assert len(requests) == 2 and requests[0] is None and requests[1], requests
         elif case == "corrupt":
@@ -177,7 +186,7 @@ def main():
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            for case in ("ok", "ignore", "bad-range", "corrupt", "retry"):
+            for case in ("ok", "ignore", "bad-range", "corrupt", "retry", "busy"):
                 scenario(server, script, case)
         finally:
             server.shutdown()
