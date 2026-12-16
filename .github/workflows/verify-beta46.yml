@@ -1,0 +1,143 @@
+name: Test DocPilot Windows beta 46 offline document list
+on:
+  push:
+    branches: [codex/offline-list-46]
+    paths: ['tools/*46.py', 'tools/verify_resume45.ps1', '.github/workflows/verify-beta46.yml']
+permissions:
+  contents: read
+concurrency:
+  group: docpilot-beta46-checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
+      bundle: ${{ steps.build.outputs.bundle }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test automatic resume and interrupted streams in Windows PowerShell
+        shell: pwsh
+        run: |
+          python tools/test_resume45.py tools/resume45.ps1
+          if ($LASTEXITCODE) { throw 'Interrupted download regression' }
+      - name: Download official baselines for full and differential updates
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          foreach ($v in 32..45) {
+            gh release download "v0.1.0-beta.$v" --pattern DocPilot-Windows-portable.zip --output "base$v.zip"
+            if ($LASTEXITCODE) { throw "Official beta $v unavailable" }
+          }
+          if ((Get-FileHash base45.zip).Hash -ne 'e14dc864406ffbfe7289614728fa0676c1244e14cbd4be894b0dbbebf29ff4b6') {
+            throw 'Incorrect beta 45 digest'
+          }
+      - name: Check NAS routing, diagnostics, recognition and archive safeguards
+        shell: pwsh
+        run: |
+          python -m pip install fastapi==0.141.1 starlette==1.7.0 httpx==0.28.1
+          if ($LASTEXITCODE) { throw 'Cannot install the API test dependencies' }
+          foreach ($test in 'tools/test_nas44.py','tools/test_nas43.py','tools/test_nas_routes43.py','tools/test_routes44.py','tools/test_support44.py','tools/test_folders41.py','tools/test_relocate_files41.py','tools/test_naming42.py','tools/test_vision42.py','tools/test_document_checks.py','tools/test_invoice_evidence42.py','tools/test_naming40.py','tools/test_vision40.py','tools/test_synology_routes.py','tools/test_archive_recovery.py','tools/test_version39.py','tools/beta35/test_local.py') {
+            python $test
+            if ($LASTEXITCODE) { throw "Regression in $test" }
+          }
+      - name: Build the local Windows candidate
+        id: build
+        shell: pwsh
+        run: |
+          python tools/build_beta46.py base45.zip package base32.zip base33.zip base34.zip base35.zip base36.zip base37.zip base38.zip base39.zip base40.zip base41.zip base42.zip base43.zip base44.zip
+          if ($LASTEXITCODE) { throw 'Candidate build failed' }
+          python tools/test_resume45.py package/DocPilot-Update.ps1
+          if ($LASTEXITCODE) { throw 'Packaged downloader regression' }
+          Copy-Item package/index-CEFd-v_U.support-beta46.js package/verify.mjs
+          node --check package/verify.mjs
+          if ($LASTEXITCODE) { throw 'Invalid web bundle' }
+          python tools/naming_ui40.py package/test_filing40.cjs
+          if ($LASTEXITCODE) { throw 'Filing test harness generation failed' }
+          foreach ($test in 'tools/test_archive_status.cjs','tools/test_progress38.cjs','tools/beta35/check_filing_ui.cjs','tools/beta36/test_ui.cjs','package/test_filing40.cjs') {
+            node $test package/verify.mjs
+            if ($LASTEXITCODE) { throw "UI regression in $test" }
+          }
+          node tools/test_filing44.cjs package/verify.mjs
+          if ($LASTEXITCODE) { throw 'Offline filing UI regression' }
+          $hash = (Get-FileHash package/DocPilot-Windows-portable.zip).Hash.ToLowerInvariant()
+          $checksum = ((Get-Content package/DocPilot-Windows-portable.zip.sha256 -Raw).Trim() -split '\s+')[0]
+          if ($hash -ne $checksum) { throw 'Candidate checksum mismatch' }
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+          "bundle=$((Get-FileHash package/verify.mjs).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - name: Verify the packaged interface in a Windows browser
+        shell: pwsh
+        run: |
+          $browser = Join-Path $env:RUNNER_TEMP 'browser44'
+          npm install --prefix "$browser" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          if ($LASTEXITCODE) { throw 'Browser test dependencies unavailable' }
+          $env:NODE_PATH = Join-Path $browser 'node_modules'
+          (Get-Content tools/test_app40.cjs -Raw).Replace('support-beta40.js','support-beta46.js').Replace('v0.1.0-beta.40','v0.1.0-beta.46') | Set-Content package/test_naming.cjs -Encoding utf8NoBOM
+          node package/test_naming.cjs package/verify.mjs package/DocPilot-Windows-portable.zip
+          if ($LASTEXITCODE) { throw 'Naming regression' }
+          (Get-Content tools/test_app41.cjs -Raw).Replace('support-beta41.js','support-beta46.js').Replace('v0.1.0-beta.41','v0.1.0-beta.46') | Set-Content package/test_relocate.cjs -Encoding utf8NoBOM
+          node package/test_relocate.cjs package/verify.mjs package/DocPilot-Windows-portable.zip
+          if ($LASTEXITCODE) { throw 'Packaged application regression' }
+          (Get-Content tools/test_nas43.cjs -Raw).Replace('support-beta43.js','support-beta46.js').Replace('v0.1.0-beta.43','v0.1.0-beta.46') | Set-Content package/test_nas.cjs -Encoding utf8NoBOM
+          node package/test_nas.cjs package/verify.mjs package/DocPilot-Windows-portable.zip
+          if ($LASTEXITCODE) { throw 'NAS diagnostic UI regression' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docpilot-beta46-candidate
+          path: |
+            package/DocPilot-Windows-portable.zip
+            package/DocPilot-Windows-portable.zip.sha256
+            package/DocPilot-from-v0.1.0-beta.*.zip
+            package/DocPilot-Update.ps1
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+  candidate:
+    needs: windows
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline: [0, 26, 43, 44, 45]
+    name: ${{ matrix.baseline == 0 && 'Offline document list, native NAS diagnostic, naming, duplicate import and relocation' || format('Preserve invoice from beta {0}', matrix.baseline) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: docpilot-beta46-candidate
+          path: package
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download baseline for the isolated upgrade
+        if: matrix.baseline != 0
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download v0.1.0-beta.${{ matrix.baseline }} --pattern DocPilot-Windows-portable.zip --output baseline.zip
+          if ($LASTEXITCODE) { throw 'Baseline download failed' }
+      - name: Verify the installed Windows application with disposable documents
+        shell: pwsh
+        env:
+          EXPECTED_SHA: ${{ needs.windows.outputs.sha256 }}
+          EXPECTED_BUNDLE_SHA: ${{ needs.windows.outputs.bundle }}
+        run: |
+          python -m pip install pymupdf==1.28.2 openpyxl==3.1.5
+          if ($LASTEXITCODE) { throw 'Cannot prepare synthetic documents' }
+          ./tools/verify_resume45.ps1 -Target46 -From ${{ matrix.baseline }} -ExpectedSha $env:EXPECTED_SHA -ExpectedBundleSha $env:EXPECTED_BUNDLE_SHA

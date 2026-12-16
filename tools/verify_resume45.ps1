@@ -1,8 +1,9 @@
 # Reuse beta 40's disposable Windows profile, native importer, upgrade and cleanup.
 param(
-    [ValidateSet('0','26','43','44')][int]$From = 0,
+    [ValidateSet('0','26','43','44','45')][int]$From = 0,
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedSha,
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedBundleSha,
+    [switch]$Target46,
     [switch]$Published
 )
 
@@ -160,4 +161,20 @@ Update-Harness 'assert not api("/documents")' ($verifyDiagnostic + [Environment]
 Update-Harness 'def check_tariff(' ("filed = []" + [Environment]::NewLine + 'def check_tariff(')
 Update-Harness '    print("PASS: native Windows API' ('    filed.append((url, out, content))' + [Environment]::NewLine + '    print("PASS: native Windows API')
 Update-Harness '$test | & $fixturePython' '($test + [Environment]::NewLine + $verifyRelocation) | & $fixturePython'
+if ($Target46) {
+    Update-Harness "ValidateSet('0','26','43','44')" "ValidateSet('0','26','43','44','45')"
+    Update-Harness 'beta.45' 'beta.46' 2
+    Update-Harness 'support-beta45.js' 'support-beta46.js'
+    Update-Harness 'beta 45' 'beta 46' 2
+    Update-Harness "44 = 'cc05699ca35b78b1c8e691df531e7b7b49951896f7a56a42eb587cb08f24c03b'" "44 = 'cc05699ca35b78b1c8e691df531e7b7b49951896f7a56a42eb587cb08f24c03b'
+        45 = 'e14dc864406ffbfe7289614728fa0676c1244e14cbd4be894b0dbbebf29ff4b6'"
+    Update-Harness '$From -in 43,44' '$From -in 43,44,45' 2
+    Update-Harness 'beta 43 or 44' 'beta 43, 44 or 45'
+    $offline = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'check_offline46.py'))
+    Update-Harness 'def check_tariff(' ($offline + [Environment]::NewLine + 'def check_tariff(')
+    Update-Harness '    out = folder / expected' '    if not filed:
+        check_offline(api, base, root, url)
+    out = folder / expected'
+}
+[void]$PSBoundParameters.Remove('Target46')
 & ([scriptblock]::Create($harness)) @PSBoundParameters
