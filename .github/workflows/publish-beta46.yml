@@ -1,0 +1,120 @@
+name: Publish verified DocPilot beta 46 and test public upgrades
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-beta46.yml']
+permissions:
+  contents: read
+concurrency: docpilot-publish-46
+env:
+  EXPECTED_SHA: 94fa27c81fb8537fc7f66f2df793e7d3516f58f5426c9ac086a5ac9c8f751fed
+jobs:
+  publish:
+    outputs:
+      bundle: ${{ steps.candidate.outputs.bundle }}
+    timeout-minutes: 15
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate tested artifact and recover its interface digest
+        id: candidate
+        shell: python
+        run: |
+          import hashlib, json, os, pathlib, subprocess, zipfile
+          repo = 'repos/' + os.environ['GH_REPO']
+          def api(path):
+              return json.loads(subprocess.check_output(['gh','api',repo+path]))
+          run = api('/actions/runs/49826719320')
+          if run['head_sha'] != '440361028f7ea1baa4325af8d291705ea6c56c61' or run['conclusion'] != 'success':
+              raise RuntimeError('Candidate was not verified')
+          archive = pathlib.Path('candidate.zip')
+          with archive.open('wb') as out:
+              subprocess.run(['gh','api',repo+'/actions/artifacts/17013633576/zip'], stdout=out, check=True)
+          with archive.open('rb') as src:
+              if hashlib.file_digest(src, 'sha256').hexdigest() != '8e9bc894c78b50096685574753156d3b6bef878b06d4858e23940257ade738a9':
+                  raise RuntimeError('Artifact digest mismatch')
+          with zipfile.ZipFile(archive) as candidate:
+              candidate.extractall('package')
+          with zipfile.ZipFile('package/DocPilot-Windows-portable.zip') as package:
+              bundle = package.read('web/assets/index-CEFd-v_U.support-beta46.js')
+          for base in range(32, 46):
+              version = f'v0.1.0-beta.{base}'
+              with zipfile.ZipFile(f'package/DocPilot-from-{version}.zip') as delta:
+                  data = json.loads(delta.read('docpilot-delta.json'))
+                  if (delta.testzip() or data['source'] != version or data['target'] != 'v0.1.0-beta.46'
+                          or data['full_sha256'] != os.environ['EXPECTED_SHA'] or data['schema'] != 1):
+                      raise RuntimeError('Invalid differential package')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              print('bundle='+hashlib.sha256(bundle).hexdigest(), file=out)
+      - name: Publish the verified package
+        shell: pwsh
+        run: |
+          $tag='v0.1.0-beta.46'
+          function Assert-NoNewerTag {
+            $tags = gh api --paginate "repos/$env:GH_REPO/tags?per_page=100" --jq '.[].name'
+            if ($LASTEXITCODE -or !$tags) { throw 'Could not check the repository tags' }
+            foreach ($name in $tags) {
+              if ($name -match '^v?(\d+\.\d+\.\d+)(?:-beta\.(\d+))?$') {
+                $base = [version]$Matches[1]
+                if ($base -gt [version]'0.1.0' -or
+                    ($base -eq [version]'0.1.0' -and (!$Matches[2] -or [int]$Matches[2] -gt 46))) {
+                  throw "A newer version already exists: $name"
+                }
+              }
+            }
+          }
+          Assert-NoNewerTag
+          $files=@(Get-ChildItem package -File)
+          $names=@('DocPilot-Windows-portable.zip','DocPilot-Windows-portable.zip.sha256','DocPilot-Update.ps1')
+          $names+=@(32..45 | ForEach-Object { "DocPilot-from-v0.1.0-beta.$_.zip" })
+          if ($files.Count -ne 17 -or (Compare-Object $names $files.Name)) { throw 'Unexpected release contents' }
+          if ((Get-FileHash package/DocPilot-Windows-portable.zip).Hash -ne $env:EXPECTED_SHA) { throw 'Candidate digest mismatch' }
+          gh release create $tag @($files.FullName) --draft --prerelease --target $env:GITHUB_SHA --title 'DocPilot Windows beta 46' --notes-file tools/beta46-notes.md
+          if ($LASTEXITCODE) { throw 'Draft creation failed' }
+          $draft=gh release view $tag --json assets,isDraft,targetCommitish | ConvertFrom-Json
+          if ($LASTEXITCODE -or -not $draft.isDraft -or $draft.targetCommitish -ne $env:GITHUB_SHA -or $draft.assets.Count -ne 17) { throw 'Unexpected release draft' }
+          foreach ($file in $files) {
+            $asset=@($draft.assets | Where-Object name -eq $file.Name)
+            $digest='sha256:'+(Get-FileHash $file.FullName).Hash.ToLowerInvariant()
+            if ($asset.Count -ne 1 -or $asset[0].digest -ne $digest) { throw "Invalid uploaded asset: $($file.Name)" }
+          }
+          Assert-NoNewerTag
+          gh release edit $tag --draft=false --prerelease
+          if ($LASTEXITCODE) { throw 'Release activation failed' }
+  published:
+    needs: publish
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline: [26, 43, 44, 45]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the original Windows application
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download v0.1.0-beta.${{ matrix.baseline }} --pattern DocPilot-Windows-portable.zip --output baseline.zip
+          if ($LASTEXITCODE) { throw 'Baseline download failed' }
+      - name: Let the original Windows application discover and download the public update
+        shell: pwsh
+        env:
+          EXPECTED_BUNDLE_SHA: ${{ needs.publish.outputs.bundle }}
+        run: ./tools/verify_resume45.ps1 -Target46 -From ${{ matrix.baseline }} -ExpectedSha $env:EXPECTED_SHA -ExpectedBundleSha $env:EXPECTED_BUNDLE_SHA -Published
