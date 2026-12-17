@@ -1,0 +1,48 @@
+#dp-finder{position:relative;flex:1 1 360px;min-width:170px;color:var(--wine-ink);font:15px/1.4 "Segoe UI",system-ui,sans-serif}
+#dp-finder *{box-sizing:border-box}
+#dp-finder .dp-input{display:flex;align-items:center;gap:12px;background:var(--wine-bg);padding:0 15px;height:52px;border-radius:14px;border:1.5px solid color-mix(in srgb,var(--wine-accent) 42%,var(--wine-card));transition:box-shadow .16s,border-color .16s}
+#dp-finder .dp-input:focus-within{background:var(--wine-card);border-color:var(--wine-accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--wine-accent) 12%,transparent)}
+#dp-finder .dp-input>svg{color:var(--wine-accent);width:23px;height:23px;flex:none}
+#dp-finder #wine-search{border:0!important;padding:0!important;line-height:1.4;font:inherit;font-size:16px;flex:1;min-width:0;height:100%;outline:0;box-shadow:none!important;background:transparent!important;color:inherit!important}
+#dp-finder input::-webkit-search-cancel-button{display:none}
+#dp-finder input::placeholder{color:var(--wine-ink);opacity:.75}
+#dp-finder kbd{white-space:nowrap;color:var(--wine-muted);line-height:1.2;font-family:inherit;font-size:12px;font-weight:600;border:1px solid var(--wine-border);background:var(--wine-card);padding:4px 7px;border-radius:6px}
+#dp-finder button{margin:0;font:inherit;border:0;border-radius:0;text-align:left;padding:0;background:none;cursor:pointer;color:inherit;box-shadow:none;white-space:normal}
+#dp-finder button:focus-visible,#dp-finder select:focus-visible{outline:2px solid var(--wine-accent);outline-offset:-3px}
+#dp-finder .dp-filter-tag{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:30%;font-size:12px;border:1px solid var(--wine-border);border-radius:8px;padding:5px 10px;background:var(--wine-card);color:var(--wine-accent)}
+@media(max-width:760px){#dp-finder .dp-filter-tag{display:none}}
+#dp-finder .dp-clear{font-size:23px;display:grid;place-items:center;width:32px;height:32px;border-radius:100%;color:var(--wine-accent)}
+#dp-finder .dp-flyout{position:absolute;top:calc(100% + 9px);left:0;width:min(635px,calc(100vw - 330px));min-width:100%;border:1px solid var(--wine-border);border-radius:16px;background:var(--wine-card);box-shadow:0 14px 50px #36132726,0 2px 8px #230c1512;display:flex;flex-direction:column;max-height:min(640px,calc(100dvh - 110px));overflow:hidden;z-index:100}
+#dp-finder .dp-narrow,#dp-finder .dp-all{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;flex:none;padding:12px 17px}
+#dp-finder .dp-narrow{border-bottom:1px solid var(--wine-border)}
+#dp-finder .dp-narrow select{background:var(--wine-card);border:1px solid var(--wine-border);border-radius:9px;padding:7px 9px;color:inherit;min-width:0;max-width:52%;font:inherit;font-size:13px}
+#dp-finder .dp-results{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#dp-finder .dp-hit{width:100%;padding:13px 17px;display:flex;align-items:center;gap:12px;line-height:1.5;min-height:64px}
+#dp-finder .dp-hit+.dp-hit{border-top:1px solid var(--wine-border)}
+#dp-finder .dp-sheet{display:grid;place-items:center;width:36px;height:40px;flex:none;border-radius:10px;color:var(--wine-accent);background:color-mix(in srgb,var(--wine-accent) 8%,var(--wine-card))}
+#dp-finder .dp-sheet svg{width:19px}
+#dp-finder .dp-info{flex:1;min-width:0}
+#dp-finder .dp-hit strong,#dp-finder .dp-hit small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#dp-finder .dp-hit strong{font-size:15px;font-weight:650}
+#dp-finder .dp-hit small{font-size:13px;color:var(--wine-muted)}
+#dp-finder .dp-price{text-align:right;flex:none;font-variant-numeric:tabular-nums}
+#dp-finder .dp-price [data-state=FILED]{color:#137350}
+#dp-finder .dp-price [data-state=TO_VALIDATE],#dp-finder .dp-price [data-state=ERROR]{color:#a14813}
+[data-theme=dark] #dp-finder .dp-price [data-state=FILED]{color:#6fdbb1}
+[data-theme=dark] #dp-finder .dp-price [data-state=TO_VALIDATE],[data-theme=dark] #dp-finder .dp-price [data-state=ERROR]{color:#ffc080}
+#dp-finder .dp-all{width:100%;border-top:1px solid var(--wine-border);color:var(--wine-accent);font-weight:650}
+#dp-finder button:hover,#dp-finder .dp-hit[aria-selected=true]{background:color-mix(in srgb,var(--wine-accent) 8%,var(--wine-card))}
+#dp-finder .dp-hit[aria-selected=true]{box-shadow:inset 3px 0 var(--wine-accent)}
+#dp-finder .dp-nohits{display:grid;text-align:center;gap:6px;padding:28px 14px}
+#dp-finder .dp-nohits span,#dp-finder .dp-hints{font-size:13px;color:var(--wine-muted)}
+#dp-finder .dp-hints{padding:10px 17px;background:var(--wine-bg);white-space:pre-wrap}
+.wine-layout .dp-query-summary{border:none;border-radius:10px;color:var(--wine-accent);background:var(--wine-card);cursor:pointer;padding:9px 12px;max-width:100%;overflow-wrap:anywhere}
+.wine-layout .wine-topbar{overflow:visible;gap:14px;padding-block:13px}
+.wine-layout .wine-controls{flex-shrink:0}
+.wine-dashboard .dp-board-title{color:var(--wine-ink);font:650 23px/1.3 "Segoe UI",sans-serif;letter-spacing:-.5px;margin:0 0 15px}
+.wine-dashboard #dp-ol-home{margin-bottom:14px;border-radius:14px}
+.wine-dashboard .wine-stat,.wine-dashboard .wine-action{border-radius:15px}
+.wine-dashboard .wine-stat:hover,.wine-dashboard .wine-action:hover{box-shadow:0 3px 14px #3d13200c}
+@media(max-width:1150px){#dp-finder kbd{display:none}.wine-layout .wine-topbar{gap:8px;padding-inline:15px}}
+@media(max-width:1000px){#dp-finder .dp-flyout{width:min(620px,calc(100vw - 96px))}#dp-finder{flex-basis:275px}}
+@media(max-width:760px){.wine-layout .wine-topbar{padding:10px;gap:6px}#dp-finder{flex-basis:140px;min-width:0}#dp-finder .dp-input{height:46px;gap:8px;padding-inline:10px}#dp-finder .dp-input>svg{width:19px}#dp-finder #wine-search{font-size:15px}#dp-finder .dp-flyout{position:fixed;top:62px;left:8px;right:8px;width:auto;max-height:calc(100dvh - 78px);min-width:0}#dp-finder .dp-hit{gap:8px;padding:12px}#dp-finder .dp-sheet{display:none}#dp-finder .dp-hit strong{font-size:14px}#dp-finder .dp-narrow{font-size:13px;padding:9px 12px}#dp-finder .dp-narrow select{font-size:12px;padding:7px 4px}#dp-finder .dp-price strong{font-size:13px}#dp-finder .dp-hints{display:none}.wine-dashboard .dp-board-title{font-size:20px}}

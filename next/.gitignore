@@ -1,0 +1,6 @@
+base48/
+*.exe
+*.mjs
+*.png
+*.sqlite3
+__pycache__/

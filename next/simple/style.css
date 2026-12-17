@@ -1,0 +1,19 @@
+.pilot-detail.simple-sheet{display:flex!important;flex-direction:column;gap:12px;min-width:0;height:auto!important;overflow:visible!important}
+.simple-sheet .pilot-detail-head{margin:0;gap:8px;justify-content:flex-start}
+.simple-sheet .pilot-back{margin-right:auto}
+.simple-top{border:1px solid var(--line,#d9dedc);border-radius:14px;padding:14px 18px;background:var(--card,Canvas);color:inherit;min-width:0}
+.simple-line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.simple-line h1{font-size:21px;line-height:1.2;margin:0;overflow-wrap:anywhere}
+.simple-sheet .simple-go{margin-left:auto;min-width:150px;min-height:43px;width:auto!important;font-weight:700}
+.simple-sheet .pilot-simple-fields{margin:14px 0 8px;display:grid!important;grid-template-columns: minmax(0,2.1fr) minmax(0,1.45fr) minmax(140px,1.05fr) minmax(95px,1fr) minmax(100px,1fr) minmax(95px,.8fr);gap:10px}
+.simple-sheet .pilot-simple-fields label{grid-column:auto!important;min-width:0;display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}
+.simple-sheet .pilot-simple-fields input,.simple-sheet .pilot-simple-fields select{box-sizing:border-box;width:100%;min-width:0;font-size:14px;min-height:39px;padding:7px 8px;text-overflow:ellipsis;border-radius:7px;color:inherit;background:transparent;border:1px solid #aeb9ba}
+.simple-sheet .pilot-simple-fields option{color:CanvasText;background:Canvas}
+.simple-info{font-size:14px;line-height:1.4;margin:8px 0}
+.simple-options>summary{cursor:pointer;font-size:13px;font-weight:600;padding:5px 0}
+.simple-sheet .pilot-review-card{position:static!important;height:auto!important;max-height:none!important;overflow:visible!important;margin-top:12px}
+.simple-sheet .pilot-pdf-card{position:static!important;height:auto!important;max-height:none!important;width:100%;min-width:0;padding:0;overflow:hidden;border-radius:12px}
+.simple-sheet .pilot-pdf-card .pilot-card-caption{display:none}
+.simple-sheet .pilot-pdf-card iframe{display:block;width:100%!important;height:82vh!important;min-height:520px;border:0}
+@media(max-width:1250px){.simple-sheet .pilot-simple-fields{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){.simple-sheet .pilot-simple-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.simple-top{padding:12px}.simple-sheet .simple-go{min-width:100px}}
