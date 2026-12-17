@@ -32,6 +32,18 @@ jobs:
           node tools/test_result47.cjs verify.mjs
           python -m zipfile -t package/DocPilot-from-v0.1.0-beta.46.zip
           Get-FileHash package/*
+      - name: Compare incremental files against full package
+        shell: python
+        run: |
+          import zipfile, json, hashlib
+          with zipfile.ZipFile('package/DocPilot-Windows-portable.zip') as full, zipfile.ZipFile('package/DocPilot-from-v0.1.0-beta.46.zip') as delta:
+              manifest=json.loads(delta.read('docpilot-delta.json'))
+              assert manifest['source']=='v0.1.0-beta.46' and manifest['target']=='v0.1.0-beta.47'
+              assert delta.testzip() is None
+              for name in set(delta.namelist())-{'docpilot-delta.json'}:
+                  assert full.read(name)==delta.read(name)
+              with open(full.filename,'rb') as stream:
+                  assert hashlib.file_digest(stream,'sha256').hexdigest()==manifest['full_sha256']
       - name: Publish verified prerelease
         if: github.ref == 'refs/heads/main'
         env:
@@ -72,4 +84,5 @@ jobs:
           Assert-NoNewerTag
           gh release edit $tag --draft=false --prerelease
           if ($LASTEXITCODE) { throw 'Release activation failed' }
+
 
