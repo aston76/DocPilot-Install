@@ -1,0 +1,9 @@
+        # A complete, recognized invoice can be filed even when a single reading
+        # has the default model score. Keep validation, conflict and duplicate guards.
+        recognized = (kind == 'invoice' and not info.get('document_subtype')
+                      and not reasons and doc.amount_minor and doc.amount_minor > 0
+                      and not confidence.get('order_match')
+                      and not any(v.get('method') in ('document_conflict','document_ambiguous','separate_qr')
+                                  for v in confidence.values() if isinstance(v,dict)))
+        accepted = ('chatgpt','invoice_catalogue_alias','issuer_review','footer_domain',
+                    'native_payment_review','explicit_total','explicit_invoice_date','panel_review')
