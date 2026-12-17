@@ -1,0 +1,1 @@
+Reconnaissance des numéros de facture avec le parseur regex d’invoice2data 1.4.0 (MIT, https://github.com/invoice-x/invoice2data). Les divergences et les numéros proposés sans confirmation nécessitent une vérification. Lecture des scans inchangée.
