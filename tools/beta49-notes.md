@@ -1,0 +1,1 @@
+Une interruption de connexion pendant l’actualisation de la liste des documents pouvait déclencher à tort une alerte d’import. L’aide reprend désormais l’erreur de connexion. Le message de la liste disparaît dès la prochaine lecture réussie. Les alertes d’import restent visibles et aucune opération sur un document n’est relancée.

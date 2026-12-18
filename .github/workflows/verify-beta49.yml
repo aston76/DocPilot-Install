@@ -1,0 +1,105 @@
+name: Verify Windows dashboard connectivity and upgrades
+on:
+  push:
+    branches: [codex/dashboard-network-49]
+    paths: ['tools/*49*', '.github/workflows/verify-beta49.yml']
+permissions:
+  contents: read
+concurrency:
+  group: docpilot-verify-beta49
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    outputs:
+      sha: ${{ steps.build.outputs.sha }}
+      bundle: ${{ steps.build.outputs.bundle }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Reproduce on the official release and test the candidate
+        id: build
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          curl.exe -fLsS --retry 3 "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v0.1.0-beta.48/DocPilot-Windows-portable.zip" -o base48.zip
+          python tools/build_beta49.py base48.zip package
+          python -c "import zipfile,pathlib; pathlib.Path('original.mjs').write_bytes(zipfile.ZipFile('base48.zip').read('web/assets/index-CEFd-v_U.support-beta48.js'))"
+          node tools/test_dashboard49.cjs original.mjs --baseline
+          Move-Item package/index-CEFd-v_U.support-beta49.js verify.mjs
+          node --check verify.mjs
+          node tools/test_dashboard49.cjs verify.mjs
+          node tools/test_result47.cjs verify.mjs
+          python tools/test_resume45.py package/DocPilot-Update.ps1
+          "sha=$((Get-FileHash package/DocPilot-Windows-portable.zip).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "bundle=$((Get-FileHash verify.mjs).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - name: Check every changed and unchanged file using the fast_update manifest
+        shell: python
+        run: |
+          from pathlib import Path
+          import zipfile, hashlib, json
+          full = Path("package/DocPilot-Windows-portable.zip")
+          with full.open("rb") as f:
+              digest = hashlib.file_digest(f, "sha256").hexdigest()
+          assert digest == Path(str(full)+".sha256").read_text().split()[0]
+          with zipfile.ZipFile("base48.zip") as old, zipfile.ZipFile(full) as new, zipfile.ZipFile("package/DocPilot-from-v0.1.0-beta.48.zip") as delta:
+              m = json.loads(delta.read("docpilot-delta.json"))
+              assert m["schema"] == 1 and m["source"] == "v0.1.0-beta.48" and m["target"] == "v0.1.0-beta.49"
+              assert m["full_sha256"] == digest and delta.testzip() is None
+              changed = set(delta.namelist()) - {"docpilot-delta.json"}
+              same = dict(m["unchanged"])
+              assert not changed.intersection(same)
+              assert changed.union(same) == {f.filename for f in new.infolist() if not f.is_dir()}
+              for name in changed:
+                  assert new.read(name) == delta.read(name)
+              for name, sha in same.items():
+                  assert hashlib.sha256(old.read(name)).hexdigest() == hashlib.sha256(new.read(name)).hexdigest() == sha
+              assert new.read("web/assets/index-CEFd-v_U.support-beta49.js") == Path("verify.mjs").read_bytes()
+              assert new.read("DocPilot-Update.ps1") == old.read("DocPilot-Update.ps1") == Path("package/DocPilot-Update.ps1").read_bytes()
+          for path in sorted(full.parent.iterdir()):
+              with path.open("rb") as f:
+                  print(path.name, hashlib.file_digest(f, "sha256").hexdigest())
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docpilot-beta49-candidate
+          path: package/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+  upgrade:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline: [26, 48]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: docpilot-beta49-candidate
+          path: package
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify upgrade, restart and invoice integrity
+        shell: pwsh
+        env:
+          EXPECTED_SHA: ${{ needs.build.outputs.sha }}
+          EXPECTED_BUNDLE_SHA: ${{ needs.build.outputs.bundle }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          python -m pip install pymupdf==1.28.2
+          curl.exe -fLsS --retry 3 "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v0.1.0-beta.${{ matrix.baseline }}/DocPilot-Windows-portable.zip" -o baseline.zip
+          ./tools/verify_dashboard49.ps1 -From ${{ matrix.baseline }} -ExpectedSha $env:EXPECTED_SHA -ExpectedBundleSha $env:EXPECTED_BUNDLE_SHA
