@@ -1,0 +1,127 @@
+name: Publish verified DocPilot beta 49 and test public upgrades
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-beta49.yml']
+permissions:
+  contents: read
+concurrency: docpilot-publish-49
+env:
+  EXPECTED_SHA: 302397b56c390f5d8179432f15e260ab8c251d4ee09b8237f81d749c5210096f
+jobs:
+  publish:
+    outputs:
+      bundle: ${{ steps.candidate.outputs.bundle }}
+    timeout-minutes: 15
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate tested artifact and recover its interface digest
+        id: candidate
+        shell: python
+        run: |
+          import hashlib, json, os, pathlib, subprocess, zipfile
+          repo = 'repos/' + os.environ['GH_REPO']
+          def api(path):
+              return json.loads(subprocess.check_output(['gh','api',repo+path]))
+          run = api('/actions/runs/50331894861')
+          if run['head_sha'] != '7f5977dd71a91656eeb49aef88f738539418d364' or run['conclusion'] != 'success':
+              raise RuntimeError('Candidate was not verified')
+          archive = pathlib.Path('candidate.zip')
+          with archive.open('wb') as out:
+              subprocess.run(['gh','api',repo+'/actions/artifacts/17243260145/zip'], stdout=out, check=True)
+          with archive.open('rb') as src:
+              if hashlib.file_digest(src, 'sha256').hexdigest() != '074f020bb87d836166df229828341d77f80bee448acaf88ded8ce06d093962d1':
+                  raise RuntimeError('Artifact digest mismatch')
+          with zipfile.ZipFile(archive) as candidate:
+              candidate.extractall('package')
+          with zipfile.ZipFile('package/DocPilot-Windows-portable.zip') as package:
+              bundle = package.read('web/assets/index-CEFd-v_U.support-beta49.js')
+          expected = {
+              'DocPilot-Windows-portable.zip': os.environ['EXPECTED_SHA'],
+              'DocPilot-from-v0.1.0-beta.48.zip': 'cf163b1f93ac047e07c8689ff86308f32fdf53b065e65acdd4ff6615f0c4e246',
+              'DocPilot-Update.ps1': 'a57b3922381d33d9c89aee833295223b07ceb6459e318abac4fe6e33bb83fdf7',
+              'DocPilot-Windows-portable.zip.sha256': 'a8f50b66e225a64b5ddb924eb598deb600a3a3525f2621c4e307d016328d262a',
+          }
+          for filename, digest in expected.items():
+              with open(pathlib.Path("package") / filename, "rb") as stream:
+                  if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                      raise RuntimeError("Untested asset " + filename)
+          if hashlib.sha256(bundle).hexdigest() != "c59d11f082af5d3c99db97f86b9247fd4efd0eaf472783f5a97b834f2d40fdf1":
+              raise RuntimeError("Unexpected interface")
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              print('bundle='+hashlib.sha256(bundle).hexdigest(), file=out)
+      - name: Publish the verified package
+        shell: pwsh
+        run: |
+          $tag='v0.1.0-beta.49'
+          function Assert-NoNewerTag {
+            $main = gh api "repos/$env:GH_REPO/commits/main" --jq '.sha'
+            if ($LASTEXITCODE -or $main -ne $env:GITHUB_SHA) { throw 'Main moved during release' }
+            $tags = gh api --paginate "repos/$env:GH_REPO/tags?per_page=100" --jq '.[].name'
+            if ($LASTEXITCODE -or !$tags) { throw 'Could not check the repository tags' }
+            foreach ($name in $tags) {
+              if ($name -match '^v?(\d+\.\d+\.\d+)(?:-beta\.(\d+))?$') {
+                $base = [version]$Matches[1]
+                if ($base -gt [version]'0.1.0' -or
+                    ($base -eq [version]'0.1.0' -and (!$Matches[2] -or [int]$Matches[2] -gt 48))) {
+                  throw "A newer version already exists: $name"
+                }
+              }
+            }
+          }
+          Assert-NoNewerTag
+          $files=@(Get-ChildItem package -File)
+          $names=@('DocPilot-Windows-portable.zip','DocPilot-Windows-portable.zip.sha256','DocPilot-Update.ps1')
+          $names+=@(48..48 | ForEach-Object { "DocPilot-from-v0.1.0-beta.$_.zip" })
+          if ($files.Count -ne 4 -or (Compare-Object $names $files.Name)) { throw 'Unexpected release contents' }
+          if ((Get-FileHash package/DocPilot-Windows-portable.zip).Hash -ne $env:EXPECTED_SHA) { throw 'Candidate digest mismatch' }
+          gh release create $tag @($files.FullName) --draft --prerelease --target $env:GITHUB_SHA --title 'DocPilot Windows beta 49' --notes-file tools/beta49-notes.md
+          if ($LASTEXITCODE) { throw 'Draft creation failed' }
+          $draft=gh release view $tag --json assets,isDraft,targetCommitish | ConvertFrom-Json
+          if ($LASTEXITCODE -or -not $draft.isDraft -or $draft.targetCommitish -ne $env:GITHUB_SHA -or $draft.assets.Count -ne 4) { throw 'Unexpected release draft' }
+          foreach ($file in $files) {
+            $asset=@($draft.assets | Where-Object name -eq $file.Name)
+            $digest='sha256:'+(Get-FileHash $file.FullName).Hash.ToLowerInvariant()
+            if ($asset.Count -ne 1 -or $asset[0].digest -ne $digest) { throw "Invalid uploaded asset: $($file.Name)" }
+          }
+          Assert-NoNewerTag
+          gh release edit $tag --draft=false --prerelease
+          if ($LASTEXITCODE) { throw 'Release activation failed' }
+  published:
+    needs: publish
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline: [26, 48]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the original Windows application
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download v0.1.0-beta.${{ matrix.baseline }} --pattern DocPilot-Windows-portable.zip --output baseline.zip
+          if ($LASTEXITCODE) { throw 'Baseline download failed' }
+      - name: Let the original Windows application discover and download the public update
+        shell: pwsh
+        env:
+          EXPECTED_BUNDLE_SHA: ${{ needs.publish.outputs.bundle }}
+        run: ./tools/verify_dashboard49.ps1 -From ${{ matrix.baseline }} -ExpectedSha $env:EXPECTED_SHA -ExpectedBundleSha $env:EXPECTED_BUNDLE_SHA -Published
