@@ -9,11 +9,16 @@ jobs:
   install:
     runs-on: windows-2022
     timeout-minutes: 30
+    # Keep synthetic diagnostics and masked views on the disposable runner.
+    env:
+      DOCPILOT_SUPPORT_URL: disabled
     steps:
       - uses: actions/checkout@v4
       - name: Download and install with public PowerShell script
         shell: pwsh
-        run: ./install.ps1
+        run: |
+          if ($env:DOCPILOT_SUPPORT_URL -cne 'disabled') { throw 'Missing support isolation' }
+          ./install.ps1
       - name: Verify clean first launch
         shell: pwsh
         run: |
@@ -30,13 +35,24 @@ jobs:
               } catch {}
             }
             if (-not $healthy) { throw 'DocPilot ne dÃ©marre pas aprÃ¨s installation' }
+            $support = Invoke-RestMethod http://127.0.0.1:8765/api/v1/support/status -TimeoutSec 5
+            if ($support.configured -isnot [bool] -or $support.configured) { throw 'Support transport enabled on first launch' }
+            Write-Host 'PASS: support transport disabled on first launch'
             $documents = (Invoke-WebRequest http://127.0.0.1:8765/api/v1/documents -UseBasicParsing).Content.Trim()
             $entities = (Invoke-WebRequest http://127.0.0.1:8765/api/v1/legal-entities -UseBasicParsing).Content.Trim()
             $creditors = (Invoke-WebRequest http://127.0.0.1:8765/api/v1/creditors -UseBasicParsing).Content.Trim()
             if ($documents -ne '[]' -or $entities -ne '[]' -or $creditors -ne '[]') {
               throw 'La nouvelle installation contient des donnÃ©es prÃ©chargÃ©es'
             }
-            $index = Invoke-RestMethod http://127.0.0.1:8765/api/v1/archive/sha256
+            $index = Invoke-RestMethod http://127.0.0.1:8765/api/v1/archive/sha256 -ResponseHeadersVariable archiveHeaders
+            $eventId = @($archiveHeaders['X-DocPilot-Support-Event'])[0]
+            if ($eventId) {
+              $receipt = Invoke-RestMethod "http://127.0.0.1:8765/api/v1/support/status?event_id=$eventId" -TimeoutSec 5
+              if ($receipt.event_id -ne $eventId -or $receipt.configured -ne $false -or $receipt.delivered -ne $false -or $receipt.queued -lt 1) {
+                throw 'Expected a local-only archive diagnostic'
+              }
+              Write-Host 'PASS: archive diagnostic queued locally with delivery disabled'
+            }
             if ($index.indexed_files -ne 0 -or $index.running) {
               throw 'La nouvelle installation contient un index privÃ© ou un scan inattendu'
             }
@@ -69,6 +85,9 @@ jobs:
                 Start-Sleep -Seconds 1
               }
               if (-not $healthy) { throw 'Updated app did not start' }
+              $support = Invoke-RestMethod http://127.0.0.1:8765/api/v1/support/status -TimeoutSec 5
+              if ($support.configured -isnot [bool] -or $support.configured) { throw 'Support transport enabled after restart' }
+              Write-Host 'PASS: support transport disabled after restart'
               $entities = Invoke-RestMethod http://127.0.0.1:8765/api/v1/legal-entities
               if (-not ($entities | Where-Object { $_.id -eq $entity.id -and $_.name -eq 'Upgrade test entity' })) { throw 'Update lost existing data' }
             } finally { Stop-Process -Id $updated.Id -Force -ErrorAction SilentlyContinue }
