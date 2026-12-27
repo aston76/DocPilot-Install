@@ -10,19 +10,24 @@ $p="$env:TEMP\install-docpilot.ps1"; Invoke-WebRequest https://raw.githubusercon
 
 Le script récupère la dernière version publiée depuis GitHub, vérifie son empreinte SHA-256, l'extrait puis installe DocPilot dans `%LOCALAPPDATA%\Programs\DocPilot`. Les données seront dans `%LOCALAPPDATA%\DocPilot` et ne font pas partie du téléchargement. Aucun Python ou Node n'est requis sur le PC du client.
 
-La version `v0.1.0-beta.10` ajoute un indicateur de chargement visible, vérifie les copies exactes avant OCR/IA, actualise les noms des doublons renommés et améliore la lecture des factures avec annexes. Le nommage utilise les codes ISO et le séparateur suisse des milliers. Les nouveautés des versions précédentes sont conservées.
-
 Les nouveautés sont décrites dans [CHANGELOG.md](CHANGELOG.md). Les paquets sont disponibles dans les [versions publiées](https://github.com/aston76/DocPilot-Install/releases).
 
 La mise à jour conserve les documents, les réglages et la connexion locale. Si DocPilot est ouvert, l'installateur demande son arrêt gracieux et attend la fin des traitements ; il interrompt l'installation si l'application ne peut pas être fermée. Un raccourci est ajouté au Bureau et au menu Démarrer.
 
 Les archives publiques n'incluent aucune facture, base de données utilisateur, connexion enregistrée, catalogue fournisseur client ou index privé de fichiers. La vérification SHA-256 s'appuie sur l'index disponible sur chaque poste ; les fichiers illisibles ou non synchronisés ne permettent pas de garantir l'absence d'un doublon sur le serveur.
 
-Pour installer depuis un fichier PowerShell portable, telecharger [Installer-DocPilot.ps1](Installer-DocPilot.ps1) et l'executer. Il telecharge la derniere version complete et controle son SHA-256. Un ZIP portable et son SHA places a cote du script permettent une installation depuis le NAS, sans retelecharger le logiciel pour chaque poste. Le lanceur [Installer-DocPilot.cmd](Installer-DocPilot.cmd) facilite l'execution sous Windows.
+## Installation hors ligne à partir de la bêta 50
+
+Téléchargez le ZIP Windows et son fichier `.sha256` depuis la même [version publiée](https://github.com/aston76/DocPilot-Install/releases). Avant de les transférer, contrôlez l’empreinte du ZIP avec `Get-FileHash .\DocPilot-Windows-portable.zip -Algorithm SHA256` et comparez-la à celle de la publication. Conservez les noms de fichiers d’origine.
+
+- **Dossier extrait** — Extrayez tout le ZIP dans un dossier vide. Ouvrez `Installer-DocPilot.cmd` dans ce dossier. Le lanceur vérifie les fichiers à l’aide de `docpilot-files.sha256` et installe cette version sans la télécharger une seconde fois. En cas de fichier manquant ou modifié, reprenez l’extraction à partir du ZIP vérifié.
+- **Partage NAS** — Placez [Installer-DocPilot.ps1](Installer-DocPilot.ps1), `DocPilot-Windows-portable.zip` et `DocPilot-Windows-portable.zip.sha256` côte à côte. Exécutez `.\Installer-DocPilot.ps1` dans PowerShell. Si `DocPilot-Update.ps1` est absent du partage, le lanceur le récupère dans le ZIP après vérification de l’empreinte. Vous pouvez aussi ajouter [Installer-DocPilot.cmd](Installer-DocPilot.cmd) pour lancer l’installation par double-clic.
+
+Le profil facultatif reste dans `deployment-profile` à côté du lanceur et s’importe après l’installation. Les fichiers supplémentaires de ce dossier restent hors du programme. Une version plus ancienne que celle du poste est refusée. Le lanceur seul, sans paquet local, conserve le téléchargement depuis GitHub.
 
 A partir de beta.7, DocPilot verifie GitHub au demarrage et installe automatiquement une version plus recente, apres la fin des analyses. Le bouton Mise a jour permet aussi de controler la version manuellement. L'installation conserve la base locale, les connexions et le profil NAS ; un echec de reseau ou de verification est signale sans lancer l'installation.
 
-**Migration vers beta.13 :** le test depuis la beta.12 publique a révélé que son ancien script peut échouer avec `Get-FileHash introuvable` avant installation. Sur un poste touché, exécuter une fois la commande PowerShell ci-dessus pour recevoir beta.13 ; les données et réglages sont conservés. La beta.13 corrige ce problème dans son propre mécanisme de mise à jour, mais ne peut pas réparer à distance le script déjà présent dans une ancienne installation. L’installation publique et la réinstallation avec conservation des données ont été vérifiées sur Windows : [test réussi](https://github.com/aston76/DocPilot-Install/actions/runs/37771071192).
+**Migration depuis la bêta 12** — Son ancien script peut échouer avec `Get-FileHash introuvable` avant installation. Sur un poste touché, exécuter une fois la commande d’installation en ligne en haut de cette page pour recevoir la dernière version publiée ; les données et réglages sont conservés. La beta.13 corrige ce problème dans son propre mécanisme de mise à jour, mais ne peut pas réparer à distance le script déjà présent dans une ancienne installation. L’installation publique et la réinstallation avec conservation des données ont été vérifiées sur Windows : [test réussi](https://github.com/aston76/DocPilot-Install/actions/runs/37771071192).
 
 Pour les deploiements de plusieurs postes, un profil prive peut accompagner le paquet NAS dans un dossier deployment-profile. Il contient le catalogue de destinations et les references de classement, sans documents ni connexions. Il reste sur le partage interne et n'est pas dans ce depot public. Si le chemin d'origine est inaccessible, le programme d'installation recherche l'archive dans Commun parmi les lecteurs connectes et les dossiers Synology Drive ; une correspondance ambigue demande un choix. Les quatre postes conservent chacun leur base et leur connexion IA.
 

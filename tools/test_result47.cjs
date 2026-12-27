@@ -5,7 +5,7 @@ const window={dispatchEvent:()=>events++,alert:()=>errors++},o={jsx:(t,props)=>p
 const code=s.slice(s.indexOf('function treatedKey'),s.indexOf('function dpMoved'));
 const stages=s.slice(s.indexOf('function activeStage'),s.indexOf('function clearStatus'));const filterCode=s.slice(s.indexOf('const filtered=docs.filter(doc=>{'),s.indexOf('const other=filtered.filter'));
 const {button,list,attention}=eval(code+';({button:TreatedButton,attention:dpAttention,list:(docs,filter,review=false,search="",companyFilter="")=>{'+filterCode+';return {filtered,cards}}})');
-const a={id:11,received_at:"2026-12-17",status:"TO_VALIDATE"},b={id:12,received_at:"2026-12-17",status:"FILED"};
+const a={id:11,received_at:"2026-12-17",status:"TO_VALIDATE"},b={id:12,received_at:"2026-12-17",status:"FILED",integrity_verified:true,final_path:"Factures/demo.pdf"};
 const docs=[a,b],snapshot=JSON.stringify(docs);
 assert(attention(a,docs));button({doc:a}).onClick();
 assert(!attention(a,docs));assert.deepEqual(list(docs,"attention").filtered,[]);assert.deepEqual(list(docs,"all").filtered,[b]);assert.deepEqual(list(docs,"treated").filtered,[a]);assert.equal(list(docs,"treated").cards.length,0);
